@@ -6,7 +6,6 @@ run:
 linters:
   default: standard
   enable:
-    - gofumpt
     - gci
     - errorlint
     - misspell

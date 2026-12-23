@@ -19,10 +19,11 @@ jobs:
           install: true
           cache: true
       - name: Verify formatting
-        run: |
-          files=$(git ls-files '*.go')
-          if [ -n "$files" ]; then test -z "$(gofmt -l $files)"; fi
-          golangci-lint run
+        run: golangci-lint fmt --diff
+      - name: Lint
+        env:
+          GOWORK: "off"
+        run: golangci-lint run
       - name: Build
         env:
           GOWORK: "off"

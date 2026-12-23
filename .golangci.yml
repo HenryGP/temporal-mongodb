@@ -1,0 +1,29 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - gofumpt
+    - gci
+    - errorlint
+    - misspell
+
+formatters:
+  enable:
+    - gofmt
+    - gofumpt
+    - goimports
+    - gci
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/HenryGP/temporal-mongodb)
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

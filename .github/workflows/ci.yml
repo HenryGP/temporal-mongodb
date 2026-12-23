@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+      - name: Verify formatting
+        run: |
+          files=$(git ls-files '*.go')
+          if [ -n "$files" ]; then test -z "$(gofmt -l $files)"; fi
+          golangci-lint run
+      - name: Build
+        env:
+          GOWORK: "off"
+        run: go build ./...
+      - name: Test
+        env:
+          GOWORK: "off"
+        run: go test ./...
+      - name: Build container
+        run: docker build -t temporal-mongodb:ci .

@@ -15,18 +15,18 @@ Check the installed toolchain with `go version`. If `go` is not found, install a
 Keep both checkouts as siblings. For example:
 
 ```sh
-mkdir -p ~/github/temporal-dev
-cd ~/github/temporal-dev
+mkdir -p ~/github/temporal-dev/temporal-dev
+cd ~/github/temporal-dev/temporal-dev
 git clone https://github.com/temporalio/temporal.git
 git clone git@github.com:HenryGP/temporal-mongodb.git
 ```
 
-If the Temporal source already exists at `~/github/temporal-dev/temporal`, skip its clone. The plugin repository is private, so authenticate with GitHub before cloning it.
+If the Temporal source already exists at `~/github/temporal-dev/temporal-dev/temporal`, skip its clone. The plugin repository is private, so authenticate with GitHub before cloning it.
 
 The expected layout is:
 
 ```text
-~/github/temporal-dev/
+~/github/temporal-dev/temporal-dev/
 ├── temporal/
 │   ├── go.mod
 │   └── common/testx/go.mod
@@ -34,21 +34,21 @@ The expected layout is:
     └── go.mod
 ```
 
-The plugin's module path should be `github.com/HenryGP/temporal-mongodb`. Its `go.mod` will require a released Temporal Server module version. During local development, the workspace selects the local Temporal modules instead.
+The plugin's module path is `github.com/HenryGP/temporal-mongodb`. Its `go.mod` pins a released Temporal Server version for standalone builds. During local development, the workspace selects the local Temporal checkout instead.
 
 ## Create a workspace outside both repositories
 
 Create a workspace file in the common parent directory:
 
 ```sh
-cd ~/github/temporal-dev
+cd ~/github/temporal-dev/temporal-dev
 go work init ./temporal ./temporal-mongodb
 go work use ./temporal/common/testx
 ```
 
 The third module is needed by this Temporal checkout because the root `temporal/go.mod` contains `replace go.temporal.io/testx => ./common/testx`. Go workspace module selection does not automatically apply a dependency module's `replace` directives, so explicitly adding `common/testx` makes that local module available when resolving Temporal's test dependencies.
 
-The generated `~/github/temporal-dev/go.work` should list these modules:
+The generated `~/github/temporal-dev/temporal-dev/go.work` should list these modules:
 
 ```text
 ./temporal
@@ -65,14 +65,14 @@ go env GOWORK
 go work edit -json
 ```
 
-`GOWORK` should resolve to `~/github/temporal-dev/go.work`. If it does not, check that the shell's current directory is under `~/github/temporal-dev` and that no `GOWORK` environment variable points elsewhere.
+`GOWORK` should resolve to `~/github/temporal-dev/temporal-dev/go.work`. If it does not, check that the shell's current directory is under `~/github/temporal-dev/temporal-dev` and that no `GOWORK` environment variable points elsewhere.
 
 ## Develop across the module boundary
 
 From the plugin repository, ordinary Go commands use the workspace automatically:
 
 ```sh
-cd ~/github/temporal-dev/temporal-mongodb
+cd ~/github/temporal-dev/temporal-dev/temporal-mongodb
 go list -m
 go list ./...
 go test ./...
@@ -83,7 +83,7 @@ At the beginning, some commands will fail until the plugin module and server ent
 
 From the Temporal checkout, you can still run commands against Temporal itself. The workspace only changes how the Go command resolves modules; it does not make the MongoDB plugin a dependency of the standard Temporal server binary.
 
-If an upstream interface changes, edit or inspect it in `~/github/temporal-dev/temporal`, then build the plugin in its own repository. Compile-time interface assertions in the plugin should expose any incompatibility promptly.
+If an upstream interface changes, edit or inspect it in `~/github/temporal-dev/temporal-dev/temporal`, then build the plugin in its own repository. Compile-time interface assertions in the plugin should expose any incompatibility promptly.
 
 ## Keep releases independent
 
@@ -92,7 +92,7 @@ The plugin's committed `go.mod` and `go.sum` remain the source of truth for cons
 Before validating a release or reproducing a clean consumer build, disable workspace selection:
 
 ```sh
-cd ~/github/temporal-dev/temporal-mongodb
+cd ~/github/temporal-dev/temporal-dev/temporal-mongodb
 GOWORK=off go list -m all
 GOWORK=off go build ./cmd/temporal-server
 ```
@@ -106,7 +106,7 @@ When ready to adopt a newer Temporal release, update the plugin's `go.mod`, run 
 After cloning a module to the sibling layout, add it with:
 
 ```sh
-cd ~/github/temporal-dev
+cd ~/github/temporal-dev/temporal-dev
 go work use ./module-directory
 ```
 

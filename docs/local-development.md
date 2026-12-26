@@ -6,7 +6,9 @@ This guide describes working across two independent Go modules: this repository 
 
 - Go 1.27.4 or a compatible version required by the selected Temporal Server checkout.
 - Git access to this repository and `https://github.com/temporalio/temporal.git`.
-- mise, Docker and Docker Compose for the project toolchain and local MongoDB replica set.
+- mise, Podman, and `podman-compose` for the project toolchain and local MongoDB replica set.
+
+On macOS, Podman runs containers inside a Linux virtual machine. Start that machine with `podman machine start` when it is stopped. Install `podman-compose` if it is not already available; for example, `python3 -m pip install --user podman-compose`. Ensure the user-level Python scripts directory is on `PATH`.
 
 Check the Go toolchain with `go version`. The required Go version is declared by the selected Temporal Server version and this module's `go.mod`.
 
@@ -98,16 +100,16 @@ CI uses `GOWORK=off` for the same reason. Before supporting a newer Temporal rel
 Start the local MongoDB replica set with:
 
 ```sh
-docker compose up -d
+make podman-up
 ```
 
 Stop its containers with:
 
 ```sh
-docker compose down
+make podman-down
 ```
 
-The named volume persists local MongoDB data. To remove that volume and its data, use `docker compose down --volumes`.
+The named volume persists local MongoDB data. To remove that volume and its data, run `podman-compose down --volumes`.
 
 ## References
 

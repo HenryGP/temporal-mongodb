@@ -1,4 +1,6 @@
-.PHONY: setup format lint test build docker-up docker-down hooks
+.PHONY: setup format lint test build podman-up podman-down hooks
+
+PODMAN_COMPOSE ?= podman-compose
 
 setup:
 	mise install
@@ -15,11 +17,11 @@ test:
 build:
 	GOWORK=off mise exec -- go build ./...
 
-docker-up:
-	docker compose up -d
+podman-up:
+	$(PODMAN_COMPOSE) up -d
 
-docker-down:
-	docker compose down
+podman-down:
+	$(PODMAN_COMPOSE) down
 
 hooks:
 	pre-commit install

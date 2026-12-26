@@ -4,7 +4,7 @@ This guide describes working across two independent Go modules: this repository 
 
 ## Prerequisites
 
-- Go 1.27.4 or a compatible version required by the selected Temporal Server checkout.
+- Go 1.27.5, as required by the initial Temporal Server v1.33.0 compatibility anchor.
 - Git access to this repository and `https://github.com/temporalio/temporal.git`.
 - mise, Podman, and `podman-compose` for the project toolchain and local MongoDB replica set.
 
@@ -21,7 +21,10 @@ mkdir -p ~/src/temporal-dev
 cd ~/src/temporal-dev
 git clone https://github.com/temporalio/temporal.git
 git clone https://github.com/OWNER/REPOSITORY.git temporal-mongodb
+git -C temporal checkout --detach v1.33.0
 ```
+
+Use a clean checkout of the pinned Temporal tag for the workspace. If an existing Temporal checkout contains local changes, create a separate worktree for v1.33.0 instead of switching that checkout.
 
 The expected layout is:
 
@@ -34,7 +37,7 @@ The expected layout is:
     └── go.mod
 ```
 
-The plugin module path is declared in this repository's `go.mod`. Its Temporal Server dependency is pinned for standalone builds. During local development, the workspace selects the local Temporal checkout.
+The plugin module path is declared in this repository's `go.mod`. Its Temporal Server dependency is pinned to v1.33.0 for standalone builds. During local development, the workspace selects the local Temporal checkout at the same tag.
 
 ## Create the workspace
 
@@ -93,7 +96,7 @@ GOWORK=off go list -m all
 GOWORK=off go build ./...
 ```
 
-CI uses `GOWORK=off` for the same reason. Before supporting a newer Temporal release, update the pinned dependency, run persistence conformance and integration checks, then record the tested versions in compatibility documentation.
+CI uses `GOWORK=off` for the same reason. Before supporting a newer Temporal release, update the pinned dependency, Go toolchain, and container build image together. Run persistence conformance and integration checks, then record the tested versions in compatibility documentation.
 
 ## MongoDB development service
 

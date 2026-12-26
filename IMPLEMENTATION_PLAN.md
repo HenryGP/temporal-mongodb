@@ -1,6 +1,6 @@
 # Implementation plan
 
-The goal is an independent Go module implementing Temporal Server's custom persistence interfaces using MongoDB. This repository currently contains project scaffolding only. The `cmd/temporal-mongodb` executable prints a placeholder and does not start Temporal or connect to MongoDB. The planned integration is a custom Temporal Server binary that injects the datastore factory. Initial development will use PostgreSQL for visibility while MongoDB visibility is evaluated separately. Temporal's custom factory is experimental, so compatibility must be established for each supported Temporal release.
+The goal is an independent Go module implementing Temporal Server's custom persistence interfaces using MongoDB. This repository currently contains project scaffolding only. The `cmd/temporal-mongodb` executable prints a placeholder and does not start Temporal or connect to MongoDB. The planned integration is a custom Temporal Server binary that injects the datastore factory. Initial development will use PostgreSQL for visibility while MongoDB visibility is evaluated separately. Temporal's custom factory is experimental, so compatibility must be established for each supported Temporal release. The initial compatibility anchor is Temporal Server v1.33.0, which requires Go 1.27.5.
 
 ## Milestones
 

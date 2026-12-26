@@ -10,6 +10,5 @@ coverage.txt
 !.env.example
 .DS_Store
 .vscode/
-/.agents/
+/local-skills/
 /AGENTS.md
-/LOCAL_SKILL.md

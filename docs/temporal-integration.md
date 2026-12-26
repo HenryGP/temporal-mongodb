@@ -1,0 +1,87 @@
+# Temporal Server integration design
+
+## Status and scope
+
+This document records the integration design for Temporal Server **v1.33.0**. It describes planned work: the executable currently prints a placeholder and no MongoDB store or custom server is implemented. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+
+The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
+
+## Integration path
+
+```text
+Custom server entry point
+  -> temporal.NewServer(temporal.WithCustomDataStoreFactory(factory), ...)
+  -> persistence.defaultStore selects customDatastore configuration
+  -> AbstractDataStoreFactory.NewFactory(custom config, dependencies)
+  -> persistence.DataStoreFactory
+  -> Temporal managers and MongoDB-backed stores
+```
+
+The entry point will load a full Temporal configuration, select services, construct the plugin factory, and pass it through `temporal.WithCustomDataStoreFactory`. It must handle startup errors and graceful shutdown. Temporal offers `WithServerConfigFilePath`, `WithConfigLoader`, and `WithConfig` for supplying configuration. PostgreSQL visibility also requires the PostgreSQL SQL plugin to be linked into the custom binary, as in Temporal's server entry point.
+
+Temporal's `DataStoreFactoryProvider` selects the backend using the datastore named by `persistence.defaultStore`. For a custom datastore it calls the injected factory with the custom configuration, resolver, cluster name, logger, metrics handler, and serializer. Temporal builds its managers around the resulting stores and applies its own wrappers. The provider can be invoked during cluster metadata initialization, system namespace initialization, and service initialization, so factory construction and resource ownership must support multiple instances. Temporal calls the datastore factory's `Close` through lifecycle hooks; initialization paths also need to release their resources. Store closures and factory closure must not prematurely close resources shared by another instance.
+
+## Factory contracts
+
+The plugin implements `client.AbstractDataStoreFactory`. Its `NewFactory` returns `persistence.DataStoreFactory` directly, **without an error return**. This affects validation and connection design: parse and validate configuration before server startup where possible; preserve initialization failures so a store constructor can return an actionable error. Avoid panics or silently returning unusable stores. Decide connection ownership and shutdown behavior explicitly during implementation.
+
+The v1.33.0 `persistence.DataStoreFactory` requires these methods:
+
+| Method | Responsibility |
+| --- | --- |
+| `NewShardStore` | Shard state and ownership checks. |
+| `NewMetadataStore` | Namespace metadata. |
+| `NewClusterMetadataStore` | Cluster metadata. |
+| `NewExecutionStore` | Workflow executions, mutable state, history, and history tasks. |
+| `NewTaskStore`, `NewFairTaskStore` | Matching task queues, including the fairness variant. |
+| `NewQueue`, `NewQueueV2` | Queue interfaces used by Temporal. |
+| `NewNexusEndpointStore` | Nexus endpoint persistence. |
+| `Close` | Release resources owned by the factory. |
+
+Each returned store has its own interface in `common/persistence/persistence_interface.go`. Implementing the factory signatures alone does not satisfy those contracts. In particular, conditional writes, shard ownership fencing, transaction boundaries, ordering, pagination, retries, and Temporal error types must match upstream behavior. Add compile-time interface assertions when the concrete types exist, and use upstream persistence suites to check behavior.
+
+## Configuration design
+
+This fragment shows the intended shape only. It is not a runnable configuration: MongoDB options, credentials, the server entry point, and schema setup remain to be implemented. Add it to a complete Temporal configuration based on the pinned release's examples when the plugin supports it.
+
+```yaml
+persistence:
+  defaultStore: mongodb-default
+  visibilityStore: postgres-visibility
+  numHistoryShards: 4
+  datastores:
+    mongodb-default:
+      customDatastore:
+        name: mongodb
+        indexName: temporal
+        options: {} # MongoDB options will be defined by this project.
+    postgres-visibility:
+      sql:
+        pluginName: postgres12
+        databaseName: temporal_visibility
+        connectAddr: 127.0.0.1:5432
+        connectProtocol: tcp
+        user: temporal
+        password: temporal
+```
+
+`defaultStore` and `visibilityStore` name entries in `datastores`. Temporal requires a visibility store and validates that each datastore specifies one backend. `customDatastore` exposes `name`, `indexName`, and an untyped `options` map; the plugin must define and validate its own option schema. `indexName` is Temporal's identifier for the custom datastore and should be unique across configured custom and visibility stores. Its mapping to a MongoDB database remains a design decision. The sample credentials are placeholders for local development; configuration and secret handling need their own design. The number of history shards is a cluster initialization choice and must be planned before first startup.
+
+Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. PostgreSQL visibility requires its own database and versioned Temporal visibility schema.
+
+## Delivery sequence
+
+1. Define and validate the MongoDB configuration and lifecycle, including error propagation from the no-error `NewFactory` seam.
+2. Add the custom server entry point and configuration loading, wiring the factory and PostgreSQL visibility. Keep startup explicitly unavailable until the required stores exist.
+3. Implement each store in the order in the [implementation plan](../IMPLEMENTATION_PLAN.md), with interface assertions and focused behavior checks.
+4. Run Temporal's applicable persistence suites, then exercise complete workflows, restarts, concurrency, failures, and database failover before claiming compatibility.
+5. Record tested Temporal and MongoDB versions and repeat the interface and behavior review on every Temporal upgrade.
+
+## Upstream references
+
+- [Server options and factory injection](https://github.com/temporalio/temporal/blob/v1.33.0/temporal/server_option.go)
+- [Abstract datastore factory](https://github.com/temporalio/temporal/blob/v1.33.0/common/persistence/client/abstract_data_store_factory.go)
+- [Factory selection and lifecycle](https://github.com/temporalio/temporal/blob/v1.33.0/common/persistence/client/fx.go)
+- [Store interfaces](https://github.com/temporalio/temporal/blob/v1.33.0/common/persistence/persistence_interface.go)
+- [Visibility factory](https://github.com/temporalio/temporal/blob/v1.33.0/common/persistence/visibility/factory.go)
+- [PostgreSQL development configuration](https://github.com/temporalio/temporal/blob/v1.33.0/config/development-postgres12.yaml)

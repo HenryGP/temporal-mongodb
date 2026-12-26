@@ -1,5 +1,6 @@
 /bin/
 /dist/
+/temporal-mongodb
 *.test
 *.out
 /.bin/

@@ -91,7 +91,9 @@ Initial history write operations use `history_nodes` for event batches and `hist
 
 History reads select a branch and node range, order node IDs ascending with transaction IDs descending, and reverse both directions for reverse reads. Pagination resumes after the last node and transaction; metadata-only reads omit event data. Schema initialization creates a compound index for these access patterns.
 
-These operations are not yet wired into the execution store. The eventual factory must configure suitable read and write concerns and implement branch lifecycle operations. Upstream conformance and failure tests remain necessary before using them as Temporal persistence.
+Forking a history branch writes the supplied serialized tree information under the new branch identity. Tree lookup returns all branch information for the selected shard and tree; schema initialization creates a compound index for these lookups.
+
+These operations are not yet wired into the execution store. The eventual factory must configure suitable read and write concerns and implement branch deletion and listing all branches. Upstream conformance and failure tests remain necessary before using them as Temporal persistence.
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 

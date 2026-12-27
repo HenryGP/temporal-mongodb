@@ -139,3 +139,50 @@ func TestHistoryNodeReads(t *testing.T) {
 	_, err = s.ReadHistoryBranch(ctx, &persistence.InternalReadHistoryBranchRequest{BranchToken: branchBlob.GetData(), BranchID: branch.GetBranchId(), ShardID: 1, MinNodeID: 1, MaxNodeID: 9, PageSize: 1, NextPageToken: []byte(`{"node_id":1}`)})
 	require.ErrorContains(t, err, "invalid history page token")
 }
+
+func TestHistoryBranchForkAndTreeLookup(t *testing.T) {
+	t.Parallel()
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, client.Disconnect(context.Background())) }()
+	db := client.Database("temporal_history_tree_test_" + bson.NewObjectID().Hex())
+	defer func() { require.NoError(t, db.Drop(context.Background())) }()
+	require.NoError(t, InitializeSchema(ctx, db))
+	serializer := serialization.NewSerializer()
+	s := &historyRecords{nodes: db.Collection("history_nodes"), branches: db.Collection("history_branches"), branchUtil: persistence.NewHistoryBranchUtil(serializer)}
+	branch := &persistencespb.HistoryBranch{TreeId: "00000000-0000-0000-0000-000000000001", BranchId: "00000000-0000-0000-0000-000000000002"}
+	branchBlob, err := serializer.HistoryBranchToBlob(branch)
+	require.NoError(t, err)
+	first := &commonpb.DataBlob{Data: []byte("first tree info"), EncodingType: enumspb.ENCODING_TYPE_PROTO3}
+	second := &commonpb.DataBlob{Data: []byte("second tree info"), EncodingType: enumspb.ENCODING_TYPE_PROTO3}
+	request := &persistence.InternalForkHistoryBranchRequest{ShardID: 1, ForkBranchInfo: branch, NewBranchID: "00000000-0000-0000-0000-000000000003", TreeInfo: first}
+	require.NoError(t, s.ForkHistoryBranch(ctx, request))
+	require.NoError(t, s.ForkHistoryBranch(ctx, request))
+	request.NewBranchID = "00000000-0000-0000-0000-000000000004"
+	request.TreeInfo = second
+	require.NoError(t, s.ForkHistoryBranch(ctx, request))
+	request.ShardID = 2
+	require.NoError(t, s.ForkHistoryBranch(ctx, request))
+	result, err := s.GetHistoryTreeContainingBranch(ctx, &persistence.InternalGetHistoryTreeContainingBranchRequest{ShardID: 1, BranchToken: branchBlob.GetData()})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []*commonpb.DataBlob{first, second}, result.TreeInfos)
+	empty, err := s.GetHistoryTreeContainingBranch(ctx, &persistence.InternalGetHistoryTreeContainingBranchRequest{ShardID: 3, BranchToken: branchBlob.GetData()})
+	require.NoError(t, err)
+	require.Empty(t, empty.TreeInfos)
+	require.Error(t, s.ForkHistoryBranch(ctx, &persistence.InternalForkHistoryBranchRequest{ForkBranchInfo: branch, TreeInfo: first, NewBranchID: "invalid"}))
+	indexes, err := s.branches.Indexes().ListSpecifications(ctx)
+	require.NoError(t, err)
+	var found bool
+	for _, index := range indexes {
+		if index.Name == "history_branch_order" {
+			found = true
+		}
+	}
+	require.True(t, found)
+}

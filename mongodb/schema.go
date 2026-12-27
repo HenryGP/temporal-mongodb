@@ -119,5 +119,9 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if _, err := database.Collection("history_nodes", collectionOptions).Indexes().CreateOne(ctx, historyIndex); err != nil {
 		return fmt.Errorf("create history node index: %w", err)
 	}
+	branchIndex := mongo.IndexModel{Keys: bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.tree_id", Value: 1}, {Key: "_id.branch_id", Value: 1}}, Options: options.Index().SetName("history_branch_order")}
+	if _, err := database.Collection("history_branches", collectionOptions).Indexes().CreateOne(ctx, branchIndex); err != nil {
+		return fmt.Errorf("create history branch index: %w", err)
+	}
 	return nil
 }

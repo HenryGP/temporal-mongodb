@@ -11,6 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
+	commonpb "go.temporal.io/api/common/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/server/common/persistence"
 	"go.temporal.io/server/common/primitives"
@@ -40,6 +41,71 @@ type historyNodeKey struct {
 type historyPageToken struct {
 	NodeID        int64 `json:"node_id"`
 	TransactionID int64 `json:"transaction_id"`
+}
+
+func (s *historyRecords) ForkHistoryBranch(ctx context.Context, req *persistence.InternalForkHistoryBranchRequest) error {
+	if req == nil || req.ForkBranchInfo == nil || req.TreeInfo == nil {
+		return serviceerror.NewInvalidArgument("history branch and tree info are required")
+	}
+	treeID, err := primitives.ParseUUID(req.ForkBranchInfo.GetTreeId())
+	if err != nil {
+		return err
+	}
+	branchID, err := primitives.ParseUUID(req.NewBranchID)
+	if err != nil {
+		return err
+	}
+	if len(treeID) == 0 || len(branchID) == 0 {
+		return serviceerror.NewInvalidArgument("history tree and branch IDs are required")
+	}
+	key := historyBranchKey{ShardID: req.ShardID, TreeID: treeID, BranchID: branchID}
+	doc := bson.D{{Key: "_id", Value: key}, {Key: "data", Value: req.TreeInfo.GetData()}, {Key: "encoding", Value: req.TreeInfo.GetEncodingType().String()}}
+	_, err = s.branches.ReplaceOne(ctx, bson.D{{Key: "_id", Value: key}}, doc, options.Replace().SetUpsert(true))
+	if err != nil {
+		return serviceerror.NewUnavailablef("ForkHistoryBranch: %v", err)
+	}
+	return nil
+}
+
+func (s *historyRecords) GetHistoryTreeContainingBranch(ctx context.Context, req *persistence.InternalGetHistoryTreeContainingBranchRequest) (*persistence.InternalGetHistoryTreeContainingBranchResponse, error) {
+	if req == nil {
+		return nil, serviceerror.NewInvalidArgument("history request is required")
+	}
+	if s.branchUtil == nil {
+		return nil, serviceerror.NewUnavailable("history branch serializer is not configured")
+	}
+	branch, err := s.branchUtil.ParseHistoryBranchInfo(req.BranchToken)
+	if err != nil {
+		return nil, err
+	}
+	treeID, err := primitives.ParseUUID(branch.GetTreeId())
+	if err != nil {
+		return nil, err
+	}
+	if len(treeID) == 0 {
+		return nil, serviceerror.NewInvalidArgument("history tree ID is required")
+	}
+	filter := bson.D{{Key: "_id.shard_id", Value: req.ShardID}, {Key: "_id.tree_id", Value: []byte(treeID)}}
+	cursor, err := s.branches.Find(ctx, filter)
+	if err != nil {
+		return nil, serviceerror.NewUnavailablef("GetHistoryTreeContainingBranch: %v", err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+	resp := &persistence.InternalGetHistoryTreeContainingBranchResponse{TreeInfos: make([]*commonpb.DataBlob, 0)}
+	for cursor.Next(ctx) {
+		var doc struct {
+			Data     []byte `bson:"data"`
+			Encoding string `bson:"encoding"`
+		}
+		if err := cursor.Decode(&doc); err != nil {
+			return nil, serviceerror.NewUnavailablef("GetHistoryTreeContainingBranch: %v", err)
+		}
+		resp.TreeInfos = append(resp.TreeInfos, persistence.NewDataBlob(doc.Data, doc.Encoding))
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, serviceerror.NewUnavailablef("GetHistoryTreeContainingBranch: %v", err)
+	}
+	return resp, nil
 }
 
 func (s *historyRecords) ReadHistoryBranch(ctx context.Context, req *persistence.InternalReadHistoryBranchRequest) (*persistence.InternalReadHistoryBranchResponse, error) {

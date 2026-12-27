@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -12,6 +13,50 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
+
+func verifyQueueV2Schema(ctx context.Context, database *mongo.Database) error {
+	if err := verifyNamespaceSchema(ctx, database); err != nil {
+		return err
+	}
+	for _, spec := range []struct {
+		collection, name string
+		keys             bson.D
+	}{
+		{"queues_v2", "queue_v2_order", bson.D{{Key: "_id.type", Value: int32(1)}, {Key: "_id.name", Value: int32(1)}}},
+		{"queue_v2_messages", "queue_v2_message_order", bson.D{{Key: "_id.type", Value: int32(1)}, {Key: "_id.name", Value: int32(1)}, {Key: "_id.id", Value: int32(1)}}},
+	} {
+		cursor, err := database.Collection(spec.collection).Indexes().List(ctx)
+		if err != nil {
+			return fmt.Errorf("list %s indexes: %w", spec.collection, err)
+		}
+		found := false
+		for cursor.Next(ctx) {
+			var idx struct {
+				Name      string   `bson:"name"`
+				Keys      bson.D   `bson:"key"`
+				Sparse    bool     `bson:"sparse"`
+				Partial   bson.Raw `bson:"partialFilterExpression"`
+				Collation bson.Raw `bson:"collation"`
+			}
+			if err := cursor.Decode(&idx); err != nil {
+				_ = cursor.Close(ctx)
+				return fmt.Errorf("decode %s index: %w", spec.collection, err)
+			}
+			if idx.Name == spec.name && reflect.DeepEqual(idx.Keys, spec.keys) && !idx.Sparse && len(idx.Partial) == 0 && len(idx.Collation) == 0 {
+				found = true
+			}
+		}
+		err = cursor.Err()
+		_ = cursor.Close(ctx)
+		if err != nil {
+			return fmt.Errorf("read %s indexes: %w", spec.collection, err)
+		}
+		if !found {
+			return fmt.Errorf("required index %s is missing or incompatible", spec.name)
+		}
+	}
+	return nil
+}
 
 func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error {
 	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary())
@@ -122,6 +167,18 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	branchIndex := mongo.IndexModel{Keys: bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.tree_id", Value: 1}, {Key: "_id.branch_id", Value: 1}}, Options: options.Index().SetName("history_branch_order")}
 	if _, err := database.Collection("history_branches", collectionOptions).Indexes().CreateOne(ctx, branchIndex); err != nil {
 		return fmt.Errorf("create history branch index: %w", err)
+	}
+	taskIndex := mongo.IndexModel{Keys: bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.category_id", Value: 1}, {Key: "_id.fire_time_nanos", Value: 1}, {Key: "_id.task_id", Value: 1}}, Options: options.Index().SetName("history_task_order")}
+	if _, err := database.Collection("history_tasks", collectionOptions).Indexes().CreateOne(ctx, taskIndex); err != nil {
+		return fmt.Errorf("create history task index: %w", err)
+	}
+	queueIndex := mongo.IndexModel{Keys: bson.D{{Key: "_id.type", Value: 1}, {Key: "_id.name", Value: 1}}, Options: options.Index().SetName("queue_v2_order")}
+	if _, err := database.Collection("queues_v2", collectionOptions).Indexes().CreateOne(ctx, queueIndex); err != nil {
+		return fmt.Errorf("create queue index: %w", err)
+	}
+	messageIndex := mongo.IndexModel{Keys: bson.D{{Key: "_id.type", Value: 1}, {Key: "_id.name", Value: 1}, {Key: "_id.id", Value: 1}}, Options: options.Index().SetName("queue_v2_message_order")}
+	if _, err := database.Collection("queue_v2_messages", collectionOptions).Indexes().CreateOne(ctx, messageIndex); err != nil {
+		return fmt.Errorf("create queue message index: %w", err)
 	}
 	return nil
 }

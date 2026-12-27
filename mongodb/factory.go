@@ -142,7 +142,16 @@ func (f *storeFactory) NewQueue(persistence.QueueType) (persistence.Queue, error
 }
 
 func (f *storeFactory) NewQueueV2() (persistence.QueueV2, error) {
-	return nil, f.unavailable("queue v2")
+	if f.err != nil {
+		return nil, f.unavailable("queue v2")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyQueueV2Schema(ctx, f.database); err != nil {
+		return nil, fmt.Errorf("queue schema is not ready: %w", err)
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	return &queueV2{queues: f.database.Collection("queues_v2", opts), messages: f.database.Collection("queue_v2_messages", opts)}, nil
 }
 
 func (f *storeFactory) NewClusterMetadataStore() (persistence.ClusterMetadataStore, error) {

@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, and cluster metadata stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, and Queue V2 stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -96,6 +96,14 @@ Forking a history branch writes the supplied serialized tree information under t
 Branch deletion atomically removes the branch record and the node ranges supplied by Temporal's history manager. The manager determines which ancestor ranges are safe to delete. Listing branches uses a page token containing the last shard, tree, and branch IDs.
 
 These operations are not yet wired into the execution store. Temporal v1.33.0's `HistoryV2PersistenceSuite` passes through a test-only adapter that exposes the history methods to Temporal's execution manager. That does not validate the full execution store or a running server. The eventual factory must configure suitable read and write concerns. Broader failure and failover tests remain necessary before using them as Temporal persistence.
+
+## History tasks
+
+Initial history task operations store immediate and scheduled task blobs in `history_tasks`, keyed by shard, category, fire time in nanoseconds, and task ID. A compound index supports ordered range reads. Insertions update a shard fence and insert tasks in one majority-committed transaction: the write to the shard document makes a concurrent ownership change conflict with the transaction. This serializes guarded writes for the same shard and needs load and failover testing. Reads and completion support immediate and scheduled categories. The operations are not yet wired into the execution store, and workflow updates must include their task writes and shard fence in the same transaction.
+
+## Queue V2
+
+Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue increments the queue's last message ID and inserts the message in one majority-committed transaction. Range deletion updates the minimum visible ID and deletes the eligible messages transactionally; the last message is retained as in Temporal's SQL backend. Schema initialization creates ordering indexes, and the factory checks schema readiness before creating the store. Temporal v1.33.0's shared Queue V2 suite passes locally through the factory. Legacy queues and replication DLQ remain separate work.
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 

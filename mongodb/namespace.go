@@ -15,12 +15,17 @@ import (
 	"go.temporal.io/server/common/primitives"
 )
 
-// namespaceRecords implements selected operations of the namespace metadata store.
-// The factory must not expose the store until all operations are implemented.
+// namespaceRecords implements the namespace metadata store.
 type namespaceRecords struct {
 	collection *mongo.Collection
 	metadata   *mongo.Collection
 }
+
+var _ persistence.MetadataStore = (*namespaceRecords)(nil)
+
+func (*namespaceRecords) Close() {}
+
+func (*namespaceRecords) GetName() string { return "mongodb" }
 
 type namespaceDocument struct {
 	ID                  []byte `bson:"_id"`
@@ -149,6 +154,46 @@ func (s *namespaceRecords) GetNamespace(ctx context.Context, req *persistence.Ge
 		return nil, serviceerror.NewUnavailablef("GetNamespace: %v", err)
 	}
 	return doc.response(), nil
+}
+
+func (s *namespaceRecords) DeleteNamespace(ctx context.Context, req *persistence.DeleteNamespaceRequest) error {
+	if req == nil || req.ID == "" {
+		return serviceerror.NewInvalidArgument("namespace ID is required")
+	}
+	id, err := primitives.ParseUUID(req.ID)
+	if err != nil {
+		return err
+	}
+	_, err = s.collection.DeleteOne(ctx, bson.D{{Key: "_id", Value: []byte(id)}})
+	if err != nil {
+		return serviceerror.NewUnavailablef("DeleteNamespace: %v", err)
+	}
+	return nil
+}
+
+func (s *namespaceRecords) DeleteNamespaceByName(ctx context.Context, req *persistence.DeleteNamespaceByNameRequest) error {
+	if req == nil || req.Name == "" {
+		return serviceerror.NewInvalidArgument("namespace name is required")
+	}
+	_, err := s.collection.DeleteOne(ctx, bson.D{{Key: "name", Value: req.Name}})
+	if err != nil {
+		return serviceerror.NewUnavailablef("DeleteNamespaceByName: %v", err)
+	}
+	return nil
+}
+
+func (s *namespaceRecords) GetMetadata(ctx context.Context) (*persistence.GetMetadataResponse, error) {
+	var metadata struct {
+		NotificationVersion *int64 `bson:"notification_version"`
+	}
+	err := s.metadata.FindOne(ctx, bson.D{{Key: "_id", Value: "global"}}).Decode(&metadata)
+	if err != nil {
+		return nil, serviceerror.NewUnavailablef("GetMetadata: %v", err)
+	}
+	if metadata.NotificationVersion == nil || *metadata.NotificationVersion < 1 {
+		return nil, serviceerror.NewUnavailable("GetMetadata: invalid namespace notification version")
+	}
+	return &persistence.GetMetadataResponse{NotificationVersion: *metadata.NotificationVersion}, nil
 }
 
 func (s *namespaceRecords) ListNamespaces(ctx context.Context, req *persistence.InternalListNamespacesRequest) (*persistence.InternalListNamespacesResponse, error) {

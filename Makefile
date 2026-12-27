@@ -1,4 +1,4 @@
-.PHONY: setup format lint test build podman-up podman-down hooks
+.PHONY: setup format lint test test-integration build podman-up podman-down hooks
 
 PODMAN_COMPOSE ?= podman-compose
 
@@ -13,6 +13,10 @@ lint:
 
 test:
 	GOWORK=off mise exec -- go test ./...
+
+test-integration:
+	@if [ -z "$$MONGODB_TEST_URI" ]; then echo "MONGODB_TEST_URI is required" >&2; exit 1; fi
+	GOWORK=off mise exec -- go test -tags test_dep -count=1 -v ./mongodb
 
 build:
 	GOWORK=off mise exec -- go build ./...

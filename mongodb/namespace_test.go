@@ -185,3 +185,47 @@ func TestUpdateNamespace(t *testing.T) {
 	require.NoError(t, s.metadata.FindOne(ctx, bson.D{{Key: "_id", Value: "global"}}).Decode(&metadata))
 	require.Equal(t, int64(6), metadata.NotificationVersion)
 }
+
+func TestDeleteNamespaceAndGetMetadata(t *testing.T) {
+	t.Parallel()
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, client.Disconnect(context.Background())) }()
+	db := client.Database("temporal_namespace_delete_test_" + bson.NewObjectID().Hex())
+	defer func() { require.NoError(t, db.Drop(context.Background())) }()
+	s := &namespaceRecords{collection: db.Collection("namespaces"), metadata: db.Collection("namespace_metadata")}
+	_, err = s.GetMetadata(ctx)
+	require.Error(t, err)
+	require.NoError(t, InitializeSchema(ctx, db))
+	metadata, err := s.GetMetadata(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &persistence.GetMetadataResponse{NotificationVersion: 1}, metadata)
+	blob := &commonpb.DataBlob{Data: []byte("namespace"), EncodingType: enumspb.ENCODING_TYPE_PROTO3}
+	firstID := "00000000-0000-0000-0000-000000000001"
+	secondID := "00000000-0000-0000-0000-000000000002"
+	_, err = s.CreateNamespace(ctx, &persistence.InternalCreateNamespaceRequest{ID: firstID, Name: "first", Namespace: blob})
+	require.NoError(t, err)
+	_, err = s.CreateNamespace(ctx, &persistence.InternalCreateNamespaceRequest{ID: secondID, Name: "second", Namespace: blob})
+	require.NoError(t, err)
+	require.NoError(t, s.DeleteNamespace(ctx, &persistence.DeleteNamespaceRequest{ID: firstID}))
+	require.NoError(t, s.DeleteNamespace(ctx, &persistence.DeleteNamespaceRequest{ID: firstID}))
+	_, err = s.GetNamespace(ctx, &persistence.GetNamespaceRequest{ID: firstID})
+	var notFound *serviceerror.NamespaceNotFound
+	require.ErrorAs(t, err, &notFound)
+	require.NoError(t, s.DeleteNamespaceByName(ctx, &persistence.DeleteNamespaceByNameRequest{Name: "second"}))
+	require.NoError(t, s.DeleteNamespaceByName(ctx, &persistence.DeleteNamespaceByNameRequest{Name: "second"}))
+	_, err = s.GetNamespace(ctx, &persistence.GetNamespaceRequest{ID: secondID})
+	require.ErrorAs(t, err, &notFound)
+	metadata, err = s.GetMetadata(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &persistence.GetMetadataResponse{NotificationVersion: 3}, metadata)
+	var invalid *serviceerror.InvalidArgument
+	require.ErrorAs(t, s.DeleteNamespace(ctx, &persistence.DeleteNamespaceRequest{}), &invalid)
+	require.ErrorAs(t, s.DeleteNamespaceByName(ctx, &persistence.DeleteNamespaceByNameRequest{}), &invalid)
+}

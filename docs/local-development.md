@@ -125,7 +125,14 @@ GOWORK=off mise exec -- go run ./cmd/temporal-mongodb schema-init -database temp
 
 This creates the `schema_metadata` collection and a `core` document with version `0`, a unique name index on `namespaces`, and the initial namespace notification counter. It is safe to repeat and rejects an existing different version without changing it. It refuses to recreate a missing counter when namespace records already exist. Version `0` is a scaffold marker, not a complete schema migration; the shard collection is created when first written and uses MongoDB's default `_id` index. Choose the database carefully; the command writes to it. Do not put credentials in checked-in configuration or shell history.
 
-To run the MongoDB schema integration test against a running development server, set `MONGODB_TEST_URI` to the same URI and run `GOWORK=off mise exec -- go test -tags test_dep ./mongodb`. The test creates and removes a uniquely named temporary database.
+To run the MongoDB integration tests against the local development server:
+
+```sh
+export MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true'
+make test-integration
+```
+
+The command requires `MONGODB_TEST_URI`, disables Go's test result cache, and displays individual test results. The integration tests create and remove uniquely named temporary databases on the MongoDB server specified by that URI. Use a development server with permissions to create and drop those test databases. These checks cover the currently implemented operations; they do not prove full Temporal compatibility.
 
 ## References
 

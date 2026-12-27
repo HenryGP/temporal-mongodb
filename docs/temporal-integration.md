@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. It describes planned work: the executable currently prints a placeholder and no MongoDB store or custom server is implemented. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package now exposes a factory implementing Temporal's factory interfaces. Store constructors return errors until the stores are implemented; the executable still prints a placeholder. No MongoDB connection or custom server is implemented. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -42,7 +42,7 @@ Each returned store has its own interface in `common/persistence/persistence_int
 
 ## Configuration design
 
-This fragment shows the intended shape only. It is not a runnable configuration: MongoDB options, credentials, the server entry point, and schema setup remain to be implemented. Add it to a complete Temporal configuration based on the pinned release's examples when the plugin supports it.
+This fragment shows the intended shape only. It is not a runnable configuration: connection management, credentials, the server entry point, and schema setup remain to be implemented. Add it to a complete Temporal configuration based on the pinned release's examples when the plugin supports it.
 
 ```yaml
 persistence:
@@ -54,7 +54,8 @@ persistence:
       customDatastore:
         name: mongodb
         indexName: temporal
-        options: {} # MongoDB options will be defined by this project.
+        options:
+          uri: "mongodb://localhost:27017/?replicaSet=rs0"
     postgres-visibility:
       sql:
         pluginName: postgres12
@@ -66,6 +67,8 @@ persistence:
 ```
 
 `defaultStore` and `visibilityStore` name entries in `datastores`. Temporal requires a visibility store and validates that each datastore specifies one backend. `customDatastore` exposes `name`, `indexName`, and an untyped `options` map; the plugin must define and validate its own option schema. `indexName` is Temporal's identifier for the custom datastore and should be unique across configured custom and visibility stores. Its mapping to a MongoDB database remains a design decision. The sample credentials are placeholders for local development; configuration and secret handling need their own design. The number of history shards is a cluster initialization choice and must be planned before first startup.
+
+The initial factory checks that `name` is `mongodb`, `indexName` is nonempty, and `options.uri` is a string with a MongoDB URI scheme. This is only preliminary validation; the MongoDB driver must validate the full URI when connection management is added. A bad configuration is reported by the store constructor because Temporal's `NewFactory` cannot return an error. A valid configuration currently also fails at store construction because no stores are implemented. The URI is not logged by this package.
 
 Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. PostgreSQL visibility requires its own database and versioned Temporal visibility schema.
 

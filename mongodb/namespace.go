@@ -73,6 +73,59 @@ func (s *namespaceRecords) CreateNamespace(ctx context.Context, req *persistence
 	return &persistence.CreateNamespaceResponse{ID: req.ID}, nil
 }
 
+func (s *namespaceRecords) UpdateNamespace(ctx context.Context, req *persistence.InternalUpdateNamespaceRequest) error {
+	return s.updateNamespace(ctx, req)
+}
+
+func (s *namespaceRecords) RenameNamespace(ctx context.Context, req *persistence.InternalRenameNamespaceRequest) error {
+	if req == nil {
+		return serviceerror.NewInvalidArgument("namespace update is required")
+	}
+	return s.updateNamespace(ctx, req.InternalUpdateNamespaceRequest)
+}
+
+func (s *namespaceRecords) updateNamespace(ctx context.Context, req *persistence.InternalUpdateNamespaceRequest) error {
+	if req == nil || req.Id == "" || req.Name == "" || req.Namespace == nil || req.NotificationVersion < 1 {
+		return serviceerror.NewInvalidArgument("namespace ID, name, data, and notification version are required")
+	}
+	id, err := primitives.ParseUUID(req.Id)
+	if err != nil {
+		return err
+	}
+	session, err := s.collection.Database().Client().StartSession()
+	if err != nil {
+		return serviceerror.NewUnavailablef("UpdateNamespace: %v", err)
+	}
+	defer session.EndSession(ctx)
+	transactionOptions := options.Transaction().SetReadConcern(readconcern.Snapshot()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	_, err = session.WithTransaction(ctx, func(tx context.Context) (any, error) {
+		filter := bson.D{{Key: "_id", Value: "global"}, {Key: "notification_version", Value: req.NotificationVersion}}
+		result, err := s.metadata.UpdateOne(tx, filter, bson.D{{Key: "$inc", Value: bson.D{{Key: "notification_version", Value: int64(1)}}}})
+		if err != nil {
+			return nil, err
+		}
+		if result.MatchedCount != 1 {
+			return nil, serviceerror.NewUnavailable("UpdateNamespace: notification version mismatch")
+		}
+		doc := namespaceDocument{ID: id, Name: req.Name, Data: req.Namespace.GetData(), Encoding: req.Namespace.GetEncodingType().String(), IsGlobal: req.IsGlobal, NotificationVersion: req.NotificationVersion}
+		result, err = s.collection.ReplaceOne(tx, bson.D{{Key: "_id", Value: []byte(id)}}, doc)
+		if err != nil {
+			return nil, err
+		}
+		if result.MatchedCount != 1 {
+			return nil, serviceerror.NewUnavailable("UpdateNamespace: namespace does not exist")
+		}
+		return nil, nil
+	}, transactionOptions)
+	if mongo.IsDuplicateKeyError(err) {
+		return serviceerror.NewNamespaceAlreadyExistsf("name: %v", req.Name)
+	}
+	if err != nil {
+		return serviceerror.NewUnavailablef("UpdateNamespace: %v", err)
+	}
+	return nil
+}
+
 func (s *namespaceRecords) GetNamespace(ctx context.Context, req *persistence.GetNamespaceRequest) (*persistence.InternalGetNamespaceResponse, error) {
 	id, err := primitives.ParseUUID(req.ID)
 	if err != nil {

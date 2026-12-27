@@ -114,6 +114,19 @@ make podman-down
 
 The named volume persists local MongoDB data. To remove that volume and its data, run `podman-compose down --volumes`.
 
+## Initialize the schema marker
+
+With the local Podman MongoDB replica set running, initialize the marker in the development database:
+
+```sh
+export MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true'
+GOWORK=off mise exec -- go run ./cmd/temporal-mongodb schema-init -database temporal
+```
+
+This creates the `schema_metadata` collection and a `core` document with version `0`. It is safe to repeat and rejects an existing different version without changing it. Version `0` is a scaffold marker: no persistence collections, indexes beyond MongoDB's default `_id` index, migrations, or Temporal stores are ready yet. Choose the database carefully; the command writes to it. Do not put credentials in checked-in configuration or shell history.
+
+To run the MongoDB schema integration test against a running development server, set `MONGODB_TEST_URI` to the same URI and run `GOWORK=off mise exec -- go test -tags test_dep ./mongodb`. The test creates and removes a uniquely named temporary database.
+
 ## References
 
 - [Go multi-module workspace tutorial](https://go.dev/doc/tutorial/workspaces)

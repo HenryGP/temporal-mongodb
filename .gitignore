@@ -1,6 +1,7 @@
 /bin/
 /dist/
-/temporal-mongodb
+temporal-mongodb
+!/cmd/temporal-mongodb/
 *.test
 *.out
 /.bin/

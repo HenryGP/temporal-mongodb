@@ -1,6 +1,6 @@
 # Temporal MongoDB Persistence
 
-An independently maintained MongoDB persistence backend for Temporal Server. This repository currently contains project scaffolding. Persistence store implementation has not started.
+An independently maintained MongoDB persistence backend for Temporal Server. This repository currently contains project scaffolding and a schema initialization command. Persistence store implementation has not started.
 
 ## Local development
 

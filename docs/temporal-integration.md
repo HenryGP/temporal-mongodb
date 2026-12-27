@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Store constructors return errors until the stores are implemented; the executable still prints a placeholder. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Store constructors return errors until the stores are implemented; the executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 

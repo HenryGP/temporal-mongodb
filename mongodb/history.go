@@ -43,6 +43,122 @@ type historyPageToken struct {
 	TransactionID int64 `json:"transaction_id"`
 }
 
+type historyBranchPageToken struct {
+	ShardID  int32  `json:"shard_id"`
+	TreeID   []byte `json:"tree_id"`
+	BranchID []byte `json:"branch_id"`
+}
+
+func (s *historyRecords) DeleteHistoryBranch(ctx context.Context, req *persistence.InternalDeleteHistoryBranchRequest) error {
+	if req == nil || req.BranchInfo == nil {
+		return serviceerror.NewInvalidArgument("history branch is required")
+	}
+	treeID, err := primitives.ParseUUID(req.BranchInfo.GetTreeId())
+	if err != nil {
+		return err
+	}
+	branchID, err := primitives.ParseUUID(req.BranchInfo.GetBranchId())
+	if err != nil {
+		return err
+	}
+	if len(treeID) == 0 || len(branchID) == 0 {
+		return serviceerror.NewInvalidArgument("history tree and branch IDs are required")
+	}
+	type deleteRange struct {
+		branchID []byte
+		begin    int64
+	}
+	ranges := make([]deleteRange, 0, len(req.BranchRanges))
+	for _, r := range req.BranchRanges {
+		id, err := primitives.ParseUUID(r.BranchId)
+		if err != nil {
+			return err
+		}
+		if len(id) == 0 {
+			return serviceerror.NewInvalidArgument("history range branch ID is required")
+		}
+		ranges = append(ranges, deleteRange{branchID: id, begin: r.BeginNodeId})
+	}
+	session, err := s.branches.Database().Client().StartSession()
+	if err != nil {
+		return serviceerror.NewUnavailablef("DeleteHistoryBranch: %v", err)
+	}
+	defer session.EndSession(ctx)
+	transactionOptions := options.Transaction().SetReadConcern(readconcern.Snapshot()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	_, err = session.WithTransaction(ctx, func(tx context.Context) (any, error) {
+		key := historyBranchKey{ShardID: req.ShardID, TreeID: treeID, BranchID: branchID}
+		if _, err := s.branches.DeleteOne(tx, bson.D{{Key: "_id", Value: key}}); err != nil {
+			return nil, err
+		}
+		for _, r := range ranges {
+			filter := bson.D{{Key: "_id.shard_id", Value: req.ShardID}, {Key: "_id.tree_id", Value: []byte(treeID)}, {Key: "_id.branch_id", Value: r.branchID}, {Key: "_id.node_id", Value: bson.D{{Key: "$gte", Value: r.begin}}}}
+			if _, err := s.nodes.DeleteMany(tx, filter); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	}, transactionOptions)
+	if err != nil {
+		return serviceerror.NewUnavailablef("DeleteHistoryBranch: %v", err)
+	}
+	return nil
+}
+
+func (s *historyRecords) GetAllHistoryTreeBranches(ctx context.Context, req *persistence.GetAllHistoryTreeBranchesRequest) (*persistence.InternalGetAllHistoryTreeBranchesResponse, error) {
+	if req == nil || req.PageSize <= 0 {
+		return nil, serviceerror.NewInvalidArgument("positive page size is required")
+	}
+	filter := bson.D{}
+	if len(req.NextPageToken) > 0 {
+		var token struct {
+			ShardID  *int32 `json:"shard_id"`
+			TreeID   []byte `json:"tree_id"`
+			BranchID []byte `json:"branch_id"`
+		}
+		if err := json.Unmarshal(req.NextPageToken, &token); err != nil || token.ShardID == nil || len(token.TreeID) != 16 || len(token.BranchID) != 16 {
+			return nil, serviceerror.NewInvalidArgument("invalid history branch page token")
+		}
+		filter = bson.D{{Key: "$or", Value: bson.A{
+			bson.D{{Key: "_id.shard_id", Value: bson.D{{Key: "$gt", Value: *token.ShardID}}}},
+			bson.D{{Key: "_id.shard_id", Value: *token.ShardID}, {Key: "_id.tree_id", Value: bson.D{{Key: "$gt", Value: token.TreeID}}}},
+			bson.D{{Key: "_id.shard_id", Value: *token.ShardID}, {Key: "_id.tree_id", Value: token.TreeID}, {Key: "_id.branch_id", Value: bson.D{{Key: "$gt", Value: token.BranchID}}}},
+		}}}
+	}
+	sort := bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.tree_id", Value: 1}, {Key: "_id.branch_id", Value: 1}}
+	cursor, err := s.branches.Find(ctx, filter, options.Find().SetSort(sort).SetLimit(int64(req.PageSize)))
+	if err != nil {
+		return nil, serviceerror.NewUnavailablef("GetAllHistoryTreeBranches: %v", err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+	resp := &persistence.InternalGetAllHistoryTreeBranchesResponse{Branches: make([]persistence.InternalHistoryBranchDetail, 0)}
+	var last historyBranchKey
+	for cursor.Next(ctx) {
+		var doc struct {
+			ID       historyBranchKey `bson:"_id"`
+			Data     []byte           `bson:"data"`
+			Encoding string           `bson:"encoding"`
+		}
+		if err := cursor.Decode(&doc); err != nil {
+			return nil, serviceerror.NewUnavailablef("GetAllHistoryTreeBranches: %v", err)
+		}
+		if len(doc.ID.TreeID) != 16 || len(doc.ID.BranchID) != 16 {
+			return nil, serviceerror.NewInternal("invalid history branch identity")
+		}
+		resp.Branches = append(resp.Branches, persistence.InternalHistoryBranchDetail{TreeID: primitives.UUID(doc.ID.TreeID).String(), BranchID: primitives.UUID(doc.ID.BranchID).String(), Data: doc.Data, Encoding: doc.Encoding})
+		last = doc.ID
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, serviceerror.NewUnavailablef("GetAllHistoryTreeBranches: %v", err)
+	}
+	if len(resp.Branches) == req.PageSize {
+		resp.NextPageToken, err = json.Marshal(historyBranchPageToken(last))
+		if err != nil {
+			return nil, serviceerror.NewInternalf("GetAllHistoryTreeBranches: %v", err)
+		}
+	}
+	return resp, nil
+}
+
 func (s *historyRecords) ForkHistoryBranch(ctx context.Context, req *persistence.InternalForkHistoryBranchRequest) error {
 	if req == nil || req.ForkBranchInfo == nil || req.TreeInfo == nil {
 		return serviceerror.NewInvalidArgument("history branch and tree info are required")

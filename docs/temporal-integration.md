@@ -93,7 +93,9 @@ History reads select a branch and node range, order node IDs ascending with tran
 
 Forking a history branch writes the supplied serialized tree information under the new branch identity. Tree lookup returns all branch information for the selected shard and tree; schema initialization creates a compound index for these lookups.
 
-These operations are not yet wired into the execution store. The eventual factory must configure suitable read and write concerns and implement branch deletion and listing all branches. Upstream conformance and failure tests remain necessary before using them as Temporal persistence.
+Branch deletion atomically removes the branch record and the node ranges supplied by Temporal's history manager. The manager determines which ancestor ranges are safe to delete. Listing branches uses a page token containing the last shard, tree, and branch IDs.
+
+These operations are not yet wired into the execution store. Temporal v1.33.0's `HistoryV2PersistenceSuite` passes through a test-only adapter that exposes the history methods to Temporal's execution manager. That does not validate the full execution store or a running server. The eventual factory must configure suitable read and write concerns. Broader failure and failover tests remain necessary before using them as Temporal persistence.
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 

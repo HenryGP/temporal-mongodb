@@ -134,6 +134,14 @@ make test-integration
 
 The command requires `MONGODB_TEST_URI`, disables Go's test result cache, and displays individual test results. The integration tests create and remove uniquely named temporary databases on the MongoDB server specified by that URI. Use a development server with permissions to create and drop those test databases. These checks cover the currently implemented operations; they do not prove full Temporal compatibility.
 
+Run the pinned upstream Temporal history suite separately with:
+
+```sh
+make test-upstream-history
+```
+
+This also requires `MONGODB_TEST_URI` and uses a temporary database. It exercises the history implementation through a test-only adapter and Temporal's execution manager; it does not exercise the unfinished execution store or start a Temporal server. The upstream suite deliberately creates corrupted history in some cases and checks for data-loss errors, so its verbose output may contain expected `Potential data loss` log entries even when the suite passes.
+
 ## References
 
 - [Go multi-module workspace tutorial](https://go.dev/doc/tutorial/workspaces)

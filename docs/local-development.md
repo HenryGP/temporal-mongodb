@@ -123,7 +123,7 @@ export MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=t
 GOWORK=off mise exec -- go run ./cmd/temporal-mongodb schema-init -database temporal
 ```
 
-This creates the `schema_metadata` collection and a `core` document with version `0`. It is safe to repeat and rejects an existing different version without changing it. Version `0` is a scaffold marker, not a complete schema migration; the shard collection is created when first written and uses MongoDB's default `_id` index. Choose the database carefully; the command writes to it. Do not put credentials in checked-in configuration or shell history.
+This creates the `schema_metadata` collection and a `core` document with version `0`, a unique name index on `namespaces`, and the initial namespace notification counter. It is safe to repeat and rejects an existing different version without changing it. It refuses to recreate a missing counter when namespace records already exist. Version `0` is a scaffold marker, not a complete schema migration; the shard collection is created when first written and uses MongoDB's default `_id` index. Choose the database carefully; the command writes to it. Do not put credentials in checked-in configuration or shell history.
 
 To run the MongoDB schema integration test against a running development server, set `MONGODB_TEST_URI` to the same URI and run `GOWORK=off mise exec -- go test -tags test_dep ./mongodb`. The test creates and removes a uniquely named temporary database.
 

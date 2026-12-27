@@ -28,6 +28,13 @@ func TestInitializeSchema(t *testing.T) {
 
 	require.NoError(t, InitializeSchema(ctx, db))
 	require.NoError(t, InitializeSchema(ctx, db))
+	_, err = db.Collection("namespaces").InsertOne(ctx, bson.D{{Key: "_id", Value: "first"}, {Key: "name", Value: "same"}})
+	require.NoError(t, err)
+	_, err = db.Collection("namespaces").InsertOne(ctx, bson.D{{Key: "_id", Value: "second"}, {Key: "name", Value: "same"}})
+	require.True(t, mongo.IsDuplicateKeyError(err))
+	_, err = db.Collection("namespace_metadata").DeleteOne(ctx, bson.D{{Key: "_id", Value: "global"}})
+	require.NoError(t, err)
+	require.ErrorContains(t, InitializeSchema(ctx, db), "namespace metadata is missing")
 	_, err = db.Collection("schema_metadata").UpdateOne(ctx, bson.D{{Key: "_id", Value: "core"}}, bson.D{{Key: "$set", Value: bson.D{{Key: "version", Value: 1}}}})
 	require.NoError(t, err)
 	require.ErrorContains(t, InitializeSchema(ctx, db), "unsupported mongodb schema version")

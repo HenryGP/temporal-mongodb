@@ -7,15 +7,19 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/server/common/persistence"
 	"go.temporal.io/server/common/primitives"
 )
 
-// namespaceRecords implements the read paths of the namespace metadata store.
-// The factory must not expose the store until its write paths are implemented.
+// namespaceRecords implements selected operations of the namespace metadata store.
+// The factory must not expose the store until all operations are implemented.
 type namespaceRecords struct {
 	collection *mongo.Collection
+	metadata   *mongo.Collection
 }
 
 type namespaceDocument struct {
@@ -31,6 +35,42 @@ func (d namespaceDocument) response() *persistence.InternalGetNamespaceResponse 
 	return &persistence.InternalGetNamespaceResponse{
 		Namespace: persistence.NewDataBlob(d.Data, d.Encoding), IsGlobal: d.IsGlobal, NotificationVersion: d.NotificationVersion,
 	}
+}
+
+func (s *namespaceRecords) CreateNamespace(ctx context.Context, req *persistence.InternalCreateNamespaceRequest) (*persistence.CreateNamespaceResponse, error) {
+	id, err := primitives.ParseUUID(req.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(id) == 0 || req.Name == "" || req.Namespace == nil {
+		return nil, serviceerror.NewInvalidArgument("namespace ID, name, and data are required")
+	}
+	session, err := s.collection.Database().Client().StartSession()
+	if err != nil {
+		return nil, serviceerror.NewUnavailablef("CreateNamespace: %v", err)
+	}
+	defer session.EndSession(ctx)
+	transactionOptions := options.Transaction().SetReadConcern(readconcern.Snapshot()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	_, err = session.WithTransaction(ctx, func(tx context.Context) (any, error) {
+		var metadata struct {
+			NotificationVersion int64 `bson:"notification_version"`
+		}
+		filter := bson.D{{Key: "_id", Value: "global"}, {Key: "notification_version", Value: bson.D{{Key: "$gte", Value: int64(1)}}}}
+		err := s.metadata.FindOneAndUpdate(tx, filter, bson.D{{Key: "$inc", Value: bson.D{{Key: "notification_version", Value: int64(1)}}}}, options.FindOneAndUpdate().SetReturnDocument(options.Before)).Decode(&metadata)
+		if err != nil {
+			return nil, err
+		}
+		doc := namespaceDocument{ID: id, Name: req.Name, Data: req.Namespace.GetData(), Encoding: req.Namespace.GetEncodingType().String(), IsGlobal: req.IsGlobal, NotificationVersion: metadata.NotificationVersion}
+		_, err = s.collection.InsertOne(tx, doc)
+		return nil, err
+	}, transactionOptions)
+	if mongo.IsDuplicateKeyError(err) {
+		return nil, serviceerror.NewNamespaceAlreadyExistsf("name: %v", req.Name)
+	}
+	if err != nil {
+		return nil, serviceerror.NewUnavailablef("CreateNamespace: %v", err)
+	}
+	return &persistence.CreateNamespaceResponse{ID: req.ID}, nil
 }
 
 func (s *namespaceRecords) GetNamespace(ctx context.Context, req *persistence.GetNamespaceRequest) (*persistence.InternalGetNamespaceResponse, error) {

@@ -184,29 +184,7 @@ func (s *historyTaskRecords) AddHistoryTasks(ctx context.Context, req *persisten
 		return serviceerror.NewInvalidArgument("history tasks request is required")
 	}
 	err := s.withShardWrite(ctx, req.ShardID, req.RangeID, func(tx context.Context) error {
-		for category, group := range req.Tasks {
-			if category.Type() != tasks.CategoryTypeImmediate && category.Type() != tasks.CategoryTypeScheduled {
-				return serviceerror.NewInternalf("unknown task category type: %v", category)
-			}
-			for _, task := range group {
-				if task.Blob == nil {
-					return serviceerror.NewInvalidArgument("history task data is required")
-				}
-				if err := tasks.ValidateKey(task.Key); err != nil {
-					return serviceerror.NewInvalidArgument(err.Error())
-				}
-				fireTime := int64(0)
-				if category.Type() == tasks.CategoryTypeScheduled {
-					fireTime = task.Key.FireTime.UnixNano()
-				}
-				key := historyTaskKey{ShardID: req.ShardID, CategoryID: category.ID(), FireTimeNanos: fireTime, TaskID: task.Key.TaskID}
-				doc := bson.D{{Key: "_id", Value: key}, {Key: "data", Value: task.Blob.GetData()}, {Key: "encoding", Value: task.Blob.GetEncodingType().String()}}
-				if _, err := s.tasks.InsertOne(tx, doc); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return s.insertHistoryTasks(tx, req.ShardID, req.Tasks)
 	})
 	if err == nil {
 		return nil
@@ -221,4 +199,31 @@ func (s *historyTaskRecords) AddHistoryTasks(ctx context.Context, req *persisten
 		return err
 	}
 	return serviceerror.NewUnavailablef("AddHistoryTasks: %v", err)
+}
+
+// insertHistoryTasks writes tasks using the caller's transaction.
+func (s *historyTaskRecords) insertHistoryTasks(ctx context.Context, shardID int32, groups map[tasks.Category][]persistence.InternalHistoryTask) error {
+	for category, group := range groups {
+		if category.Type() != tasks.CategoryTypeImmediate && category.Type() != tasks.CategoryTypeScheduled {
+			return serviceerror.NewInternalf("unknown task category type: %v", category)
+		}
+		for _, task := range group {
+			if task.Blob == nil {
+				return serviceerror.NewInvalidArgument("history task data is required")
+			}
+			if err := tasks.ValidateKey(task.Key); err != nil {
+				return serviceerror.NewInvalidArgument(err.Error())
+			}
+			fireTime := int64(0)
+			if category.Type() == tasks.CategoryTypeScheduled {
+				fireTime = task.Key.FireTime.UnixNano()
+			}
+			key := historyTaskKey{ShardID: shardID, CategoryID: category.ID(), FireTimeNanos: fireTime, TaskID: task.Key.TaskID}
+			doc := bson.D{{Key: "_id", Value: key}, {Key: "data", Value: task.Blob.GetData()}, {Key: "encoding", Value: task.Blob.GetEncodingType().String()}}
+			if _, err := s.tasks.InsertOne(ctx, doc); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

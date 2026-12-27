@@ -154,3 +154,12 @@ This also requires `MONGODB_TEST_URI` and creates and removes a temporary databa
 
 - [Go multi-module workspace tutorial](https://go.dev/doc/tutorial/workspaces)
 - [Go Modules Reference: workspaces](https://go.dev/ref/mod#workspaces)
+
+Run the upstream Nexus endpoint suite and the concurrent table-version check against the local MongoDB replica set:
+
+```sh
+MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
+  GOWORK=off mise exec -- go test -tags 'test_dep integration' -run 'TestUpstreamNexusSuite|TestNexusConcurrentTableVersion' ./mongodb
+```
+
+These tests do not start a Temporal Server.

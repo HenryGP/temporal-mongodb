@@ -163,5 +163,14 @@ func (f *storeFactory) NewClusterMetadataStore() (persistence.ClusterMetadataSto
 }
 
 func (f *storeFactory) NewNexusEndpointStore() (persistence.NexusEndpointStore, error) {
-	return nil, f.unavailable("nexus endpoint store")
+	if f.err != nil {
+		return nil, f.unavailable("nexus endpoint store")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyNamespaceSchema(ctx, f.database); err != nil {
+		return nil, fmt.Errorf("nexus schema is not ready: %w", err)
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	return &nexusStore{endpoints: f.database.Collection("nexus_endpoints", opts), metadata: f.database.Collection("nexus_metadata", opts)}, nil
 }

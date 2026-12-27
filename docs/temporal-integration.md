@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, and Queue V2 stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, Queue V2, and Nexus endpoint stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -125,3 +125,7 @@ Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreF
 - [Store interfaces](https://github.com/temporalio/temporal/blob/v1.33.0/common/persistence/persistence_interface.go)
 - [Visibility factory](https://github.com/temporalio/temporal/blob/v1.33.0/common/persistence/visibility/factory.go)
 - [PostgreSQL development configuration](https://github.com/temporalio/temporal/blob/v1.33.0/config/development-postgres12.yaml)
+
+## Nexus endpoints
+
+The `nexus_endpoints` collection stores the serialized endpoint payload and its optimistic version. The `nexus_metadata` document records the table version. Each create, update, or delete advances that version in the same MongoDB transaction as the endpoint change; stale table and endpoint versions are rejected. Lists read the table version and endpoint page from the same transaction snapshot. Temporal v1.33.0’s shared Nexus endpoint suite and a concurrent table-version conflict test pass against the factory. The factory requires initialized schema and a transaction-capable MongoDB deployment.

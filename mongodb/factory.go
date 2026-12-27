@@ -121,7 +121,16 @@ func (f *storeFactory) NewShardStore() (persistence.ShardStore, error) {
 }
 
 func (f *storeFactory) NewMetadataStore() (persistence.MetadataStore, error) {
-	return nil, f.unavailable("metadata store")
+	if f.err != nil {
+		return nil, f.unavailable("metadata store")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyNamespaceSchema(ctx, f.database); err != nil {
+		return nil, fmt.Errorf("namespace schema is not ready: %w", err)
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	return &namespaceRecords{collection: f.database.Collection("namespaces", opts), metadata: f.database.Collection("namespace_metadata", opts)}, nil
 }
 
 func (f *storeFactory) NewExecutionStore() (persistence.ExecutionStore, error) {

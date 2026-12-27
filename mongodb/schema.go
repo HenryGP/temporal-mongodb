@@ -8,8 +8,68 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
+
+func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error {
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary())
+	var hello struct {
+		SetName        string `bson:"setName"`
+		Message        string `bson:"msg"`
+		SessionTimeout *int32 `bson:"logicalSessionTimeoutMinutes"`
+	}
+	if err := database.RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&hello); err != nil {
+		return fmt.Errorf("inspect mongodb deployment: %w", err)
+	}
+	if hello.SessionTimeout == nil || (hello.SetName == "" && hello.Message != "isdbgrid") {
+		return errors.New("namespace transactions require a MongoDB replica set or sharded cluster with sessions")
+	}
+	var marker struct {
+		Version *int32 `bson:"version"`
+	}
+	if err := database.Collection("schema_metadata", opts).FindOne(ctx, bson.D{{Key: "_id", Value: "core"}}).Decode(&marker); err != nil {
+		return fmt.Errorf("read schema marker: %w", err)
+	}
+	if marker.Version == nil || *marker.Version != 0 {
+		return errors.New("unsupported mongodb schema version: expected 0")
+	}
+	var counter struct {
+		Version *int64 `bson:"notification_version"`
+	}
+	if err := database.Collection("namespace_metadata", opts).FindOne(ctx, bson.D{{Key: "_id", Value: "global"}}).Decode(&counter); err != nil {
+		return fmt.Errorf("read namespace metadata: %w", err)
+	}
+	if counter.Version == nil || *counter.Version < 1 {
+		return errors.New("invalid namespace notification version")
+	}
+	cursor, err := database.Collection("namespaces", opts).Indexes().List(ctx)
+	if err != nil {
+		return fmt.Errorf("list namespace indexes: %w", err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+	for cursor.Next(ctx) {
+		var index struct {
+			Name      string   `bson:"name"`
+			Key       bson.D   `bson:"key"`
+			Unique    bool     `bson:"unique"`
+			Sparse    bool     `bson:"sparse"`
+			Partial   bson.Raw `bson:"partialFilterExpression"`
+			Collation bson.Raw `bson:"collation"`
+		}
+		if err := cursor.Decode(&index); err != nil {
+			return fmt.Errorf("decode namespace index: %w", err)
+		}
+		if index.Name == "namespace_name_unique" && index.Unique && !index.Sparse && len(index.Partial) == 0 && len(index.Collation) == 0 && len(index.Key) == 1 && index.Key[0].Key == "name" && index.Key[0].Value == int32(1) {
+			return nil
+		}
+	}
+	if err := cursor.Err(); err != nil {
+		return fmt.Errorf("read namespace indexes: %w", err)
+	}
+	return errors.New("required unique namespace name index is missing or incompatible")
+}
 
 // InitializeSchema verifies the initial marker and prepares namespace metadata.
 // Version zero records the scaffold state and does not indicate complete stores.

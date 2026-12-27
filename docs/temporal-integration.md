@@ -81,6 +81,10 @@ This implements shard operations only. A successful ownership check is a point-i
 
 Cluster records use `cluster_metadata`, keyed by cluster name in `_id`. A new record starts at version 1; updates match the existing version and advance it atomically. Conflicting creates and stale updates return errors. Membership records use `cluster_members`, keyed by host ID, and include role, address, heartbeat, session start, and expiry. The store supports listing, filtering, pagination, and pruning expired members. Both collections use primary reads and majority read and write concerns; the factory creates the store. Further upstream conformance, failover, and load tests remain outstanding.
 
+## Namespace records
+
+Initial namespace lookup and listing operate on `namespaces` documents keyed by the 16-byte namespace UUID in `_id`. Documents hold the name, serialized data, encoding, global flag, and notification version. Listing orders UUIDs and returns the last ID as its page token. These operations are not yet exposed by the factory. Namespace creation and updates must atomically coordinate namespace changes with the global notification version, and namespace names need a unique index. Rename, delete, migration, and conformance behavior remain to be implemented and verified.
+
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
 Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. PostgreSQL visibility requires its own database and versioned Temporal visibility schema.

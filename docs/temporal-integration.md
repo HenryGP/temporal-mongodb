@@ -77,6 +77,10 @@ The `shards` collection uses the Temporal shard ID as `_id`, with `range_id`, se
 
 This implements shard operations only. A successful ownership check is a point-in-time observation and cannot protect a subsequent independent write. Workflow and history-task operations must enforce the shard fence inside their own atomic write or transaction. Ambiguous writes, failover, the upstream persistence suite, and full server integration remain to be tested before compatibility is claimed.
 
+## Cluster metadata records
+
+Initial record operations use `cluster_metadata`, keyed by cluster name in `_id`. A new record starts at version 1; updates match the existing version and advance it atomically. Conflicting creates and stale updates return errors. Read and delete operations are also implemented. These operations are not yet wired into the factory: listing, membership operations, consistency settings, and the complete upstream test suite are still needed before the cluster metadata store can be exposed.
+
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
 Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. PostgreSQL visibility requires its own database and versioned Temporal visibility schema.

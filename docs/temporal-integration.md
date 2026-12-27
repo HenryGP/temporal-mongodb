@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. The shard store is implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard and cluster metadata stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -79,7 +79,7 @@ This implements shard operations only. A successful ownership check is a point-i
 
 ## Cluster metadata records
 
-Initial record operations use `cluster_metadata`, keyed by cluster name in `_id`. A new record starts at version 1; updates match the existing version and advance it atomically. Conflicting creates and stale updates return errors. Read and delete operations are also implemented. These operations are not yet wired into the factory: listing, membership operations, consistency settings, and the complete upstream test suite are still needed before the cluster metadata store can be exposed.
+Cluster records use `cluster_metadata`, keyed by cluster name in `_id`. A new record starts at version 1; updates match the existing version and advance it atomically. Conflicting creates and stale updates return errors. Membership records use `cluster_members`, keyed by host ID, and include role, address, heartbeat, session start, and expiry. The store supports listing, filtering, pagination, and pruning expired members. Both collections use primary reads and majority read and write concerns; the factory creates the store. Further upstream conformance, failover, and load tests remain outstanding.
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 

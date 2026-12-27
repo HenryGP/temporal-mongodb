@@ -2,6 +2,7 @@ package mongodb
 
 import (
 	"context"
+	"net"
 	"os"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func TestClusterMetadataRecords(t *testing.T) {
 	defer func() { require.NoError(t, client.Disconnect(context.Background())) }()
 	db := client.Database("temporal_cluster_test_" + bson.NewObjectID().Hex())
 	defer func() { require.NoError(t, db.Drop(context.Background())) }()
-	store := &clusterMetadataRecords{collection: db.Collection("cluster_metadata")}
+	store := &clusterMetadataRecords{collection: db.Collection("cluster_metadata"), members: db.Collection("cluster_members")}
 	get := &persistence.InternalGetClusterMetadataRequest{ClusterName: "active"}
 	_, err = store.GetClusterMetadata(ctx, get)
 	var notFound *serviceerror.NotFound
@@ -44,6 +45,13 @@ func TestClusterMetadataRecords(t *testing.T) {
 	read, err := store.GetClusterMetadata(ctx, get)
 	require.NoError(t, err)
 	require.Equal(t, &persistence.InternalGetClusterMetadataResponse{ClusterMetadata: blob, Version: 1}, read)
+	list, err := store.ListClusterMetadata(ctx, &persistence.InternalListClusterMetadataRequest{PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []*persistence.InternalGetClusterMetadataResponse{read}, list.ClusterMetadata)
+	require.NotEmpty(t, list.NextPageToken)
+	list, err = store.ListClusterMetadata(ctx, &persistence.InternalListClusterMetadataRequest{PageSize: 1, NextPageToken: list.NextPageToken})
+	require.NoError(t, err)
+	require.Empty(t, list.ClusterMetadata)
 	save.Version = 1
 	ok, err = store.SaveClusterMetadata(ctx, save)
 	require.NoError(t, err)
@@ -53,4 +61,19 @@ func TestClusterMetadataRecords(t *testing.T) {
 	require.NoError(t, store.DeleteClusterMetadata(ctx, &persistence.InternalDeleteClusterMetadataRequest{ClusterName: "active"}))
 	_, err = store.GetClusterMetadata(ctx, get)
 	require.ErrorAs(t, err, &notFound)
+
+	for i := byte(1); i <= 2; i++ {
+		id := make([]byte, 16)
+		id[15] = i
+		require.NoError(t, store.UpsertClusterMembership(ctx, &persistence.UpsertClusterMembershipRequest{HostID: id, RPCAddress: net.ParseIP("127.0.0.1"), RPCPort: 7233, RecordExpiry: time.Hour}))
+	}
+	page, err := store.GetClusterMembers(ctx, &persistence.GetClusterMembersRequest{PageSize: 1})
+	require.NoError(t, err)
+	require.Len(t, page.ActiveMembers, 1)
+	require.Len(t, page.NextPageToken, 16)
+	next, err := store.GetClusterMembers(ctx, &persistence.GetClusterMembersRequest{PageSize: 1, NextPageToken: page.NextPageToken})
+	require.NoError(t, err)
+	require.Len(t, next.ActiveMembers, 1)
+	require.NotEqual(t, page.ActiveMembers[0].HostID, next.ActiveMembers[0].HostID)
+	require.NoError(t, store.PruneClusterMembership(ctx, &persistence.PruneClusterMembershipRequest{}))
 }

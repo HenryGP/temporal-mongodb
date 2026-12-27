@@ -137,7 +137,11 @@ func (f *storeFactory) NewQueueV2() (persistence.QueueV2, error) {
 }
 
 func (f *storeFactory) NewClusterMetadataStore() (persistence.ClusterMetadataStore, error) {
-	return nil, f.unavailable("cluster metadata store")
+	if f.err != nil {
+		return nil, f.unavailable("cluster metadata store")
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	return &clusterMetadataRecords{collection: f.database.Collection("cluster_metadata", opts), members: f.database.Collection("cluster_members", opts)}, nil
 }
 
 func (f *storeFactory) NewNexusEndpointStore() (persistence.NexusEndpointStore, error) {

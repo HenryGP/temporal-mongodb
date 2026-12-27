@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package now exposes a factory implementing Temporal's factory interfaces. Store constructors return errors until the stores are implemented; the executable still prints a placeholder. No MongoDB connection or custom server is implemented. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Store constructors return errors until the stores are implemented; the executable still prints a placeholder. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -55,7 +55,8 @@ persistence:
         name: mongodb
         indexName: temporal
         options:
-          uri: "mongodb://localhost:27017/?replicaSet=rs0"
+          uri: "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true"
+          database: "temporal"
     postgres-visibility:
       sql:
         pluginName: postgres12
@@ -68,7 +69,9 @@ persistence:
 
 `defaultStore` and `visibilityStore` name entries in `datastores`. Temporal requires a visibility store and validates that each datastore specifies one backend. `customDatastore` exposes `name`, `indexName`, and an untyped `options` map; the plugin must define and validate its own option schema. `indexName` is Temporal's identifier for the custom datastore and should be unique across configured custom and visibility stores. Its mapping to a MongoDB database remains a design decision. The sample credentials are placeholders for local development; configuration and secret handling need their own design. The number of history shards is a cluster initialization choice and must be planned before first startup.
 
-The initial factory checks that `name` is `mongodb`, `indexName` is nonempty, and `options.uri` is a string with a MongoDB URI scheme. This is only preliminary validation; the MongoDB driver must validate the full URI when connection management is added. A bad configuration is reported by the store constructor because Temporal's `NewFactory` cannot return an error. A valid configuration currently also fails at store construction because no stores are implemented. The URI is not logged by this package.
+The factory requires `name: mongodb`, a nonempty `indexName`, a MongoDB connection string in `options.uri`, and a database name in `options.database`. The database name is separate from Temporal's `indexName`. The driver validates connection options during client creation. Client creation does not establish that the database is reachable or that authentication and permissions work; store initialization will need to report those errors. Configuration errors are reported by store constructors because Temporal's `NewFactory` cannot return an error. A valid configuration also fails at store construction because no stores are implemented. Each factory owns its client and closes it on shutdown. The URI is not included in this package's errors.
+
+The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
 Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. PostgreSQL visibility requires its own database and versioned Temporal visibility schema.
 

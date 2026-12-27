@@ -14,11 +14,13 @@ func TestFactoryConfiguration(t *testing.T) {
 		cfg  config.CustomDatastoreConfig
 		want string
 	}{
-		{"valid", config.CustomDatastoreConfig{Name: "mongodb", IndexName: "temporal", Options: map[string]any{"uri": "mongodb://localhost:27017"}}, "mongodb cluster metadata store is not implemented"},
+		{"valid", config.CustomDatastoreConfig{Name: "mongodb", IndexName: "temporal", Options: map[string]any{"uri": "mongodb://localhost:27017", "database": "temporal"}}, "mongodb cluster metadata store is not implemented"},
 		{"wrong name", config.CustomDatastoreConfig{Name: "other"}, "custom datastore name must be mongodb"},
 		{"missing index", config.CustomDatastoreConfig{Name: "mongodb"}, "mongodb indexName must not be empty"},
 		{"missing uri", config.CustomDatastoreConfig{Name: "mongodb", IndexName: "temporal"}, "mongodb uri must be a non-empty string"},
-		{"wrong scheme", config.CustomDatastoreConfig{Name: "mongodb", IndexName: "temporal", Options: map[string]any{"uri": "https://example.com"}}, "mongodb uri must start with"},
+		{"missing database", config.CustomDatastoreConfig{Name: "mongodb", IndexName: "temporal", Options: map[string]any{"uri": "mongodb://localhost"}}, "mongodb database must be"},
+		{"invalid database", config.CustomDatastoreConfig{Name: "mongodb", IndexName: "temporal", Options: map[string]any{"uri": "mongodb://localhost", "database": "bad.name"}}, "mongodb database must be"},
+		{"wrong scheme", config.CustomDatastoreConfig{Name: "mongodb", IndexName: "temporal", Options: map[string]any{"uri": "https://example.com", "database": "temporal"}}, "unable to initialize mongodb client"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -30,4 +32,22 @@ func TestFactoryConfiguration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFactoryOwnsClient(t *testing.T) {
+	t.Parallel()
+	cfg := config.CustomDatastoreConfig{
+		Name: "mongodb", IndexName: "temporal", Options: map[string]any{
+			"uri": "mongodb://localhost:27017", "database": "temporal_test",
+		},
+	}
+	factory := (&Factory{}).NewFactory(cfg, nil, "", nil, nil, nil).(*storeFactory)
+	if factory.err != nil || factory.client == nil || factory.database == nil {
+		t.Fatalf("factory client initialization failed: %v", factory.err)
+	}
+	if got := factory.database.Name(); got != "temporal_test" {
+		t.Fatalf("database name = %q, want temporal_test", got)
+	}
+	factory.Close()
+	factory.Close()
 }

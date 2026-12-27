@@ -2,12 +2,18 @@
 package mongodb
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.temporal.io/server/common/config"
 	"go.temporal.io/server/common/log"
+	"go.temporal.io/server/common/log/tag"
 	"go.temporal.io/server/common/metrics"
 	"go.temporal.io/server/common/persistence"
 	"go.temporal.io/server/common/persistence/client"
@@ -28,30 +34,51 @@ func (*Factory) NewFactory(
 	cfg config.CustomDatastoreConfig,
 	_ resolver.ServiceResolver,
 	_ string,
-	_ log.Logger,
+	logger log.Logger,
 	_ metrics.Handler,
 	_ serialization.Serializer,
 ) persistence.DataStoreFactory {
-	return &storeFactory{err: validateConfig(cfg)}
+	f := &storeFactory{logger: logger}
+	uri, database, err := validateConfig(cfg)
+	if err != nil {
+		f.err = err
+		return f
+	}
+	mongoClient, err := mongo.Connect(options.Client().ApplyURI(uri))
+	if err != nil {
+		// Driver errors can contain the connection string and credentials.
+		f.err = errors.New("unable to initialize mongodb client; check the connection URI")
+		return f
+	}
+	f.client = mongoClient
+	f.database = mongoClient.Database(database)
+	return f
 }
 
-type storeFactory struct{ err error }
+type storeFactory struct {
+	err       error
+	client    *mongo.Client
+	database  *mongo.Database
+	logger    log.Logger
+	closeOnce sync.Once
+}
 
-func validateConfig(cfg config.CustomDatastoreConfig) error {
+func validateConfig(cfg config.CustomDatastoreConfig) (string, string, error) {
 	if cfg.Name != "mongodb" {
-		return errors.New("custom datastore name must be mongodb")
+		return "", "", errors.New("custom datastore name must be mongodb")
 	}
 	if strings.TrimSpace(cfg.IndexName) == "" {
-		return errors.New("mongodb indexName must not be empty")
+		return "", "", errors.New("mongodb indexName must not be empty")
 	}
 	uri, ok := cfg.Options["uri"].(string)
 	if !ok || uri == "" {
-		return errors.New("mongodb uri must be a non-empty string")
+		return "", "", errors.New("mongodb uri must be a non-empty string")
 	}
-	if !strings.HasPrefix(uri, "mongodb://") && !strings.HasPrefix(uri, "mongodb+srv://") {
-		return errors.New("mongodb uri must start with mongodb:// or mongodb+srv://")
+	database, ok := cfg.Options["database"].(string)
+	if !ok || database == "" || len(database) > 63 || strings.ContainsAny(database, "/\\. \"$\x00") {
+		return "", "", errors.New("mongodb database must be a valid non-empty database name")
 	}
-	return nil
+	return uri, database, nil
 }
 
 func (f *storeFactory) unavailable(store string) error {
@@ -61,7 +88,17 @@ func (f *storeFactory) unavailable(store string) error {
 	return fmt.Errorf("mongodb %s is not implemented", store)
 }
 
-func (*storeFactory) Close() {}
+func (f *storeFactory) Close() {
+	f.closeOnce.Do(func() {
+		if f.client != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := f.client.Disconnect(ctx); err != nil && f.logger != nil {
+				f.logger.Warn("Failed to disconnect MongoDB client", tag.Error(err))
+			}
+		}
+	})
+}
 
 func (f *storeFactory) NewTaskStore() (persistence.TaskStore, error) {
 	return nil, f.unavailable("task store")

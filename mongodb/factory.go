@@ -11,6 +11,9 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 	"go.temporal.io/server/common/config"
 	"go.temporal.io/server/common/log"
 	"go.temporal.io/server/common/log/tag"
@@ -33,12 +36,12 @@ var (
 func (*Factory) NewFactory(
 	cfg config.CustomDatastoreConfig,
 	_ resolver.ServiceResolver,
-	_ string,
+	clusterName string,
 	logger log.Logger,
 	_ metrics.Handler,
 	_ serialization.Serializer,
 ) persistence.DataStoreFactory {
-	f := &storeFactory{logger: logger}
+	f := &storeFactory{logger: logger, clusterName: clusterName}
 	uri, database, err := validateConfig(cfg)
 	if err != nil {
 		f.err = err
@@ -56,11 +59,12 @@ func (*Factory) NewFactory(
 }
 
 type storeFactory struct {
-	err       error
-	client    *mongo.Client
-	database  *mongo.Database
-	logger    log.Logger
-	closeOnce sync.Once
+	err         error
+	client      *mongo.Client
+	database    *mongo.Database
+	logger      log.Logger
+	clusterName string
+	closeOnce   sync.Once
 }
 
 func validateConfig(cfg config.CustomDatastoreConfig) (string, string, error) {
@@ -109,7 +113,11 @@ func (f *storeFactory) NewFairTaskStore() (persistence.TaskStore, error) {
 }
 
 func (f *storeFactory) NewShardStore() (persistence.ShardStore, error) {
-	return nil, f.unavailable("shard store")
+	if f.err != nil {
+		return nil, f.unavailable("shard store")
+	}
+	collection := f.database.Collection("shards", options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority()))
+	return &shardStore{collection: collection, clusterName: f.clusterName}, nil
 }
 
 func (f *storeFactory) NewMetadataStore() (persistence.MetadataStore, error) {

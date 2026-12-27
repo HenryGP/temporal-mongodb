@@ -115,5 +115,9 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if err != nil && !mongo.IsDuplicateKeyError(err) {
 		return fmt.Errorf("initialize namespace metadata: %w", err)
 	}
+	historyIndex := mongo.IndexModel{Keys: bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.tree_id", Value: 1}, {Key: "_id.branch_id", Value: 1}, {Key: "_id.node_id", Value: 1}, {Key: "_id.transaction_id", Value: -1}}, Options: options.Index().SetName("history_node_order")}
+	if _, err := database.Collection("history_nodes", collectionOptions).Indexes().CreateOne(ctx, historyIndex); err != nil {
+		return fmt.Errorf("create history node index: %w", err)
+	}
 	return nil
 }

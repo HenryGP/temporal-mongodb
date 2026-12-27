@@ -14,6 +14,7 @@ import (
 	enumspb "go.temporal.io/api/enums/v1"
 	persistencespb "go.temporal.io/server/api/persistence/v1"
 	"go.temporal.io/server/common/persistence"
+	"go.temporal.io/server/common/persistence/serialization"
 )
 
 func TestHistoryNodeWrites(t *testing.T) {
@@ -68,4 +69,73 @@ func TestHistoryNodeWrites(t *testing.T) {
 	err = s.DeleteHistoryNodes(ctx, &persistence.InternalDeleteHistoryNodesRequest{ShardID: 1, BranchInfo: ancestor, NodeID: 1, TransactionID: 8})
 	var invalid *persistence.InvalidPersistenceRequestError
 	require.ErrorAs(t, err, &invalid)
+}
+
+func TestHistoryNodeReads(t *testing.T) {
+	t.Parallel()
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, client.Disconnect(context.Background())) }()
+	db := client.Database("temporal_history_read_test_" + bson.NewObjectID().Hex())
+	defer func() { require.NoError(t, db.Drop(context.Background())) }()
+	require.NoError(t, InitializeSchema(ctx, db))
+	indexes, err := db.Collection("history_nodes").Indexes().ListSpecifications(ctx)
+	require.NoError(t, err)
+	var foundIndex bool
+	for _, index := range indexes {
+		if index.Name == "history_node_order" {
+			foundIndex = true
+		}
+	}
+	require.True(t, foundIndex)
+	serializer := serialization.NewSerializer()
+	s := &historyRecords{nodes: db.Collection("history_nodes"), branches: db.Collection("history_branches"), branchUtil: persistence.NewHistoryBranchUtil(serializer)}
+	branch := &persistencespb.HistoryBranch{TreeId: "00000000-0000-0000-0000-000000000001", BranchId: "00000000-0000-0000-0000-000000000002"}
+	branchBlob, err := serializer.HistoryBranchToBlob(branch)
+	require.NoError(t, err)
+	events := &commonpb.DataBlob{Data: []byte("event"), EncodingType: enumspb.ENCODING_TYPE_PROTO3}
+	for _, item := range []struct{ node, transaction int64 }{{1, 4}, {1, 9}, {3, 5}, {5, 6}, {9, 7}} {
+		require.NoError(t, s.AppendHistoryNodes(ctx, &persistence.InternalAppendHistoryNodesRequest{ShardID: 1, BranchInfo: branch, Node: persistence.InternalHistoryNode{NodeID: item.node, TransactionID: item.transaction, PrevTransactionID: 2, Events: events}}))
+	}
+	require.NoError(t, s.AppendHistoryNodes(ctx, &persistence.InternalAppendHistoryNodesRequest{ShardID: 2, BranchInfo: branch, Node: persistence.InternalHistoryNode{NodeID: 3, TransactionID: 99, Events: events}}))
+	for _, tc := range []struct {
+		name    string
+		reverse bool
+		want    []historyPageToken
+	}{
+		{"forward", false, []historyPageToken{{1, 9}, {1, 4}, {3, 5}, {5, 6}}},
+		{"reverse", true, []historyPageToken{{5, 6}, {3, 5}, {1, 4}, {1, 9}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &persistence.InternalReadHistoryBranchRequest{BranchToken: branchBlob.GetData(), BranchID: branch.GetBranchId(), ShardID: 1, MinNodeID: 1, MaxNodeID: 9, PageSize: 2, ReverseOrder: tc.reverse}
+			var got []historyPageToken
+			for {
+				page, err := s.ReadHistoryBranch(ctx, req)
+				require.NoError(t, err)
+				for _, node := range page.Nodes {
+					require.Equal(t, events, node.Events)
+					got = append(got, historyPageToken{node.NodeID, node.TransactionID})
+				}
+				if len(page.NextPageToken) == 0 {
+					break
+				}
+				req.NextPageToken = page.NextPageToken
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+	metadata, err := s.ReadHistoryBranch(ctx, &persistence.InternalReadHistoryBranchRequest{BranchToken: branchBlob.GetData(), BranchID: branch.GetBranchId(), ShardID: 1, MinNodeID: 1, MaxNodeID: 3, PageSize: 5, MetadataOnly: true})
+	require.NoError(t, err)
+	require.Len(t, metadata.Nodes, 2)
+	require.Empty(t, metadata.Nodes[0].Events.GetData())
+	_, err = s.ReadHistoryBranch(ctx, &persistence.InternalReadHistoryBranchRequest{BranchToken: branchBlob.GetData(), BranchID: branch.GetBranchId(), ShardID: 1, MinNodeID: 1, MaxNodeID: 9, PageSize: 1, NextPageToken: []byte("bad")})
+	require.ErrorContains(t, err, "invalid history page token")
+	_, err = s.ReadHistoryBranch(ctx, &persistence.InternalReadHistoryBranchRequest{BranchToken: branchBlob.GetData(), BranchID: branch.GetBranchId(), ShardID: 1, MinNodeID: 1, MaxNodeID: 9, PageSize: 1, NextPageToken: []byte(`{"node_id":1}`)})
+	require.ErrorContains(t, err, "invalid history page token")
 }

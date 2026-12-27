@@ -2,6 +2,7 @@ package mongodb
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -17,8 +18,9 @@ import (
 
 // historyRecords holds the history operations being developed for the execution store.
 type historyRecords struct {
-	nodes    *mongo.Collection
-	branches *mongo.Collection
+	nodes      *mongo.Collection
+	branches   *mongo.Collection
+	branchUtil persistence.HistoryBranchUtil
 }
 
 type historyBranchKey struct {
@@ -33,6 +35,96 @@ type historyNodeKey struct {
 	BranchID      []byte `bson:"branch_id"`
 	NodeID        int64  `bson:"node_id"`
 	TransactionID int64  `bson:"transaction_id"`
+}
+
+type historyPageToken struct {
+	NodeID        int64 `json:"node_id"`
+	TransactionID int64 `json:"transaction_id"`
+}
+
+func (s *historyRecords) ReadHistoryBranch(ctx context.Context, req *persistence.InternalReadHistoryBranchRequest) (*persistence.InternalReadHistoryBranchResponse, error) {
+	if req == nil || req.PageSize <= 0 || req.MinNodeID >= req.MaxNodeID {
+		return nil, serviceerror.NewInvalidArgument("valid history range and positive page size are required")
+	}
+	if s.branchUtil == nil {
+		return nil, serviceerror.NewUnavailable("history branch serializer is not configured")
+	}
+	branch, err := s.branchUtil.ParseHistoryBranchInfo(req.BranchToken)
+	if err != nil {
+		return nil, err
+	}
+	treeID, err := primitives.ParseUUID(branch.GetTreeId())
+	if err != nil {
+		return nil, err
+	}
+	branchID, err := primitives.ParseUUID(req.BranchID)
+	if err != nil {
+		return nil, err
+	}
+	if len(treeID) == 0 || len(branchID) == 0 {
+		return nil, serviceerror.NewInvalidArgument("history tree and branch IDs are required")
+	}
+	filter := bson.D{
+		{Key: "_id.shard_id", Value: req.ShardID},
+		{Key: "_id.tree_id", Value: []byte(treeID)},
+		{Key: "_id.branch_id", Value: []byte(branchID)},
+		{Key: "_id.node_id", Value: bson.D{{Key: "$gte", Value: req.MinNodeID}, {Key: "$lt", Value: req.MaxNodeID}}},
+	}
+	nodeOrder, txnOrder := 1, -1
+	if req.ReverseOrder {
+		nodeOrder, txnOrder = -1, 1
+	}
+	if len(req.NextPageToken) > 0 {
+		var token struct {
+			NodeID        *int64 `json:"node_id"`
+			TransactionID *int64 `json:"transaction_id"`
+		}
+		if err := json.Unmarshal(req.NextPageToken, &token); err != nil || token.NodeID == nil || token.TransactionID == nil || *token.NodeID < req.MinNodeID || *token.NodeID >= req.MaxNodeID {
+			return nil, serviceerror.NewInvalidArgument("invalid history page token")
+		}
+		nodeComparison, txnComparison := "$gt", "$lt"
+		if req.ReverseOrder {
+			nodeComparison, txnComparison = "$lt", "$gt"
+		}
+		filter = append(filter, bson.E{Key: "$or", Value: bson.A{
+			bson.D{{Key: "_id.node_id", Value: bson.D{{Key: nodeComparison, Value: *token.NodeID}}}},
+			bson.D{{Key: "_id.node_id", Value: *token.NodeID}, {Key: "_id.transaction_id", Value: bson.D{{Key: txnComparison, Value: *token.TransactionID}}}},
+		}})
+	}
+	find := options.Find().SetSort(bson.D{{Key: "_id.node_id", Value: nodeOrder}, {Key: "_id.transaction_id", Value: txnOrder}}).SetLimit(int64(req.PageSize))
+	if req.MetadataOnly {
+		find.SetProjection(bson.D{{Key: "data", Value: 0}, {Key: "encoding", Value: 0}})
+	}
+	cursor, err := s.nodes.Find(ctx, filter, find)
+	if err != nil {
+		return nil, serviceerror.NewUnavailablef("ReadHistoryBranch: %v", err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+	resp := &persistence.InternalReadHistoryBranchResponse{Nodes: make([]persistence.InternalHistoryNode, 0)}
+	var last historyNodeKey
+	for cursor.Next(ctx) {
+		var doc struct {
+			ID                    historyNodeKey `bson:"_id"`
+			PreviousTransactionID int64          `bson:"previous_transaction_id"`
+			Data                  []byte         `bson:"data"`
+			Encoding              string         `bson:"encoding"`
+		}
+		if err := cursor.Decode(&doc); err != nil {
+			return nil, serviceerror.NewUnavailablef("ReadHistoryBranch: %v", err)
+		}
+		resp.Nodes = append(resp.Nodes, persistence.InternalHistoryNode{NodeID: doc.ID.NodeID, TransactionID: doc.ID.TransactionID, PrevTransactionID: doc.PreviousTransactionID, Events: persistence.NewDataBlob(doc.Data, doc.Encoding)})
+		last = doc.ID
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, serviceerror.NewUnavailablef("ReadHistoryBranch: %v", err)
+	}
+	if len(resp.Nodes) == req.PageSize {
+		resp.NextPageToken, err = json.Marshal(historyPageToken{NodeID: last.NodeID, TransactionID: last.TransactionID})
+		if err != nil {
+			return nil, serviceerror.NewInternalf("ReadHistoryBranch: %v", err)
+		}
+	}
+	return resp, nil
 }
 
 func (s *historyRecords) AppendHistoryNodes(ctx context.Context, req *persistence.InternalAppendHistoryNodesRequest) error {

@@ -1,19 +1,21 @@
 # Implementation plan
 
-The goal is an independent Go module implementing Temporal Server's custom persistence interfaces using MongoDB. The current executable initializes a schema version marker; it does not start Temporal. An initial shard store is implemented; other stores remain to be built. The planned integration is a custom Temporal Server binary that injects the datastore factory. Initial development will use PostgreSQL for visibility while MongoDB visibility is evaluated separately. Temporal's custom factory is experimental, so compatibility must be established for each supported Temporal release. The initial compatibility anchor is Temporal Server v1.33.0, which requires Go 1.27.5.
+The goal is an independent Go module implementing Temporal Server's custom persistence interfaces using MongoDB. The current executable initializes a schema version marker; it does not start Temporal. Initial shard and cluster metadata stores are wired into the factory; the remaining stores are not implemented. The planned integration is a custom Temporal Server binary that injects the datastore factory. Initial development will use PostgreSQL for visibility while MongoDB visibility is evaluated separately. Temporal's custom factory is experimental, so compatibility must be established for each supported Temporal release. The initial compatibility anchor is Temporal Server v1.33.0, which requires Go 1.27.5.
 
 ## Milestones
 
-1. Establish the module, pinned Temporal version, build, CI, and compatibility matrix. Provide a custom server entry point and configuration.
-2. Implement MongoDB connection management, configuration validation, index creation, and versioned schema migrations. Use a replica set for development and transaction testing.
-3. Implement shard, namespace, and cluster metadata stores, including conditional updates and ownership fencing.
-4. Implement history branches and ordered event storage. Verify retries and partial failures against existing backend behavior.
-5. Implement workflow execution, mutable state, current run updates, and durable history tasks. Specify transaction boundaries and test stale owners, concurrent writes, and ambiguous commits.
-6. Implement matching task stores, task queue user data, and fairness. Cover ordering, pagination, and queue leases.
-7. Implement system queues, dead-letter queues, and Nexus endpoints. Wire all factory methods.
-8. Run shared Temporal persistence suites and end-to-end workflows, including timers, activities, signals, continue-as-new, and restart recovery.
-9. Test database failover, load, migrations, and rolling compatibility. Publish documented compatibility results before describing a release as production-ready.
-10. Design and implement MongoDB visibility, including search attributes, filtering, counts, and pagination.
+Statuses describe completed and outstanding work; they are not compatibility claims. Mark a milestone complete only when all its deliverables are implemented and verified.
+
+1. **Module, compatibility, and server entry point — In progress.** The module, pinned Temporal and Go versions, build, and CI scaffolding exist. A compatibility matrix, custom Temporal Server entry point, and working server configuration remain.
+2. **MongoDB connection and schema management — In progress.** The factory creates and closes MongoDB clients, validates basic configuration, and a schema initialization command creates a version `0` marker. Local development uses a Podman replica set. Store-specific indexes, versioned migrations, and transaction testing remain; client creation alone does not verify connectivity.
+3. **Shard, namespace, and cluster metadata — In progress.** Initial shard and cluster metadata stores are wired into the factory and have focused local MongoDB integration tests. The namespace store remains unimplemented. Upstream persistence conformance, ownership fencing across related writes, and failure testing remain.
+4. **Workflow history — Not started.** Implement history branches and ordered event storage. Verify retries and partial failures against existing backend behavior.
+5. **Workflow execution and history tasks — Not started.** Implement mutable state, current run updates, and durable history tasks. Specify transaction boundaries and test stale owners, concurrent writes, and ambiguous commits.
+6. **Matching tasks — Not started.** Implement task stores, task queue user data, and fairness. Cover ordering, pagination, and queue leases.
+7. **Queues and Nexus — Not started.** Implement system queues, dead-letter queues, and Nexus endpoints. Wire all factory methods.
+8. **Persistence conformance and workflows — Not started.** Run shared Temporal persistence suites and end-to-end workflows, including timers, activities, signals, continue-as-new, and restart recovery.
+9. **Operational validation — Not started.** Test database failover, load, migrations, and rolling compatibility. Publish documented compatibility results before describing a release as production-ready.
+10. **MongoDB visibility — Not started.** Design and implement search attributes, filtering, counts, and pagination.
 
 ## Engineering principles
 

@@ -129,3 +129,7 @@ Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreF
 ## Nexus endpoints
 
 The `nexus_endpoints` collection stores the serialized endpoint payload and its optimistic version. The `nexus_metadata` document records the table version. Each create, update, or delete advances that version in the same MongoDB transaction as the endpoint change; stale table and endpoint versions are rejected. Lists read the table version and endpoint page from the same transaction snapshot. Temporal v1.33.0’s shared Nexus endpoint suite and a concurrent table-version conflict test pass against the factory. The factory requires initialized schema and a transaction-capable MongoDB deployment.
+
+### History appends during workflow creation
+
+As in Temporal v1.33's SQL implementation, creation appends initial history before the shard-fenced transaction that writes the workflow execution and tasks. A failed history append prevents that transaction from starting. If the later transaction fails, the appended history remains; retrying the same node is idempotent. Local integration tests cover successful creation, validation and MongoDB storage failures during append, rollback after an append, and retry. This does not establish full execution-store conformance or automatic cleanup of orphaned history.

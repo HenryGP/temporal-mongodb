@@ -11,10 +11,12 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.temporal.io/api/serviceerror"
 	enumsspb "go.temporal.io/server/api/enums/v1"
 	persistencespb "go.temporal.io/server/api/persistence/v1"
 	"go.temporal.io/server/common/persistence"
 	"go.temporal.io/server/common/persistence/serialization"
+	"go.temporal.io/server/common/primitives"
 	"go.temporal.io/server/service/history/tasks"
 )
 
@@ -116,4 +118,96 @@ func TestCreateWorkflowTransaction(t *testing.T) {
 	req.RangeID = 9
 	_, err = store.CreateWorkflowExecution(ctx, req)
 	require.ErrorAs(t, err, new(*persistence.ShardOwnershipLostError))
+}
+
+func TestCreateWorkflowHistoryAppends(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_create_history_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	require.NoError(t, InitializeSchema(ctx, db))
+	shards := db.Collection("shards")
+	_, err = shards.InsertOne(ctx, shardDocument{ID: 1, RangeID: 10})
+	require.NoError(t, err)
+	store := &executionRecords{current: db.Collection("current_executions"), executions: db.Collection("workflow_executions"), components: db.Collection("execution_components"), historyTasks: &historyTaskRecords{shards: shards, tasks: db.Collection("history_tasks")}, history: &historyRecords{nodes: db.Collection("history_nodes"), branches: db.Collection("history_branches")}}
+	blob := persistence.NewDataBlob([]byte("data"), "Proto3")
+	for _, tc := range []struct {
+		name, branchID, workflow                   string
+		invalidHistory, invalidTask, oversizedTree bool
+	}{
+		{name: "success", branchID: "00000000-0000-0000-0000-000000000001", workflow: "success"},
+		{name: "history append fails", branchID: "00000000-0000-0000-0000-000000000002", workflow: "append-fails", invalidHistory: true},
+		{name: "history storage fails", branchID: "00000000-0000-0000-0000-000000000004", workflow: "storage-fails", oversizedTree: true},
+		{name: "creation rolls back after history append", branchID: "00000000-0000-0000-0000-000000000003", workflow: "transaction-fails", invalidTask: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &persistencespb.WorkflowExecutionState{RunId: "run", State: enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING}
+			stateBlob, err := serialization.NewSerializer().WorkflowExecutionStateToBlob(state)
+			require.NoError(t, err)
+			branch := &persistencespb.HistoryBranch{TreeId: "10000000-0000-0000-0000-000000000000", BranchId: tc.branchID}
+			event := &persistence.InternalAppendHistoryNodesRequest{ShardID: 1, BranchInfo: branch, IsNewBranch: true, TreeInfo: blob, Node: persistence.InternalHistoryNode{NodeID: 1, TransactionID: 7, Events: blob}}
+			if tc.invalidHistory {
+				event.TreeInfo = nil
+			}
+			if tc.oversizedTree {
+				event.TreeInfo = persistence.NewDataBlob(make([]byte, 17<<20), "Proto3")
+			}
+			snapshot := persistence.InternalWorkflowSnapshot{NamespaceID: "ns", WorkflowID: tc.workflow, RunID: "run", ExecutionState: state, ExecutionStateBlob: stateBlob, ExecutionInfoBlob: blob}
+			if tc.invalidTask {
+				snapshot.Tasks = map[tasks.Category][]persistence.InternalHistoryTask{tasks.CategoryTransfer: {{Key: tasks.NewImmediateKey(7)}}}
+			}
+			req := &persistence.InternalCreateWorkflowExecutionRequest{ShardID: 1, RangeID: 10, NewWorkflowSnapshot: snapshot, NewWorkflowNewEvents: []*persistence.InternalAppendHistoryNodesRequest{event}}
+			_, err = store.CreateWorkflowExecution(ctx, req)
+			if tc.invalidHistory || tc.oversizedTree || tc.invalidTask {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			treeID, err := primitives.ParseUUID(branch.GetTreeId())
+			require.NoError(t, err)
+			branchID, err := primitives.ParseUUID(branch.GetBranchId())
+			require.NoError(t, err)
+			nodeKey := historyNodeKey{ShardID: 1, TreeID: treeID, BranchID: branchID, NodeID: 1, TransactionID: 7}
+			nodeCount, err := store.history.nodes.CountDocuments(ctx, bson.D{{Key: "_id", Value: nodeKey}})
+			require.NoError(t, err)
+			branchCount, err := store.history.branches.CountDocuments(ctx, bson.D{{Key: "_id", Value: historyBranchKey{ShardID: 1, TreeID: treeID, BranchID: branchID}}})
+			require.NoError(t, err)
+			expectedHistory := int64(1)
+			if tc.invalidHistory || tc.oversizedTree {
+				expectedHistory = 0
+			}
+			require.Equal(t, expectedHistory, nodeCount)
+			require.Equal(t, expectedHistory, branchCount)
+			if expectedHistory == 1 {
+				var stored struct {
+					Data                  []byte `bson:"data"`
+					Encoding              string `bson:"encoding"`
+					PreviousTransactionID int64  `bson:"previous_transaction_id"`
+				}
+				require.NoError(t, store.history.nodes.FindOne(ctx, bson.D{{Key: "_id", Value: nodeKey}}).Decode(&stored))
+				require.Equal(t, blob.GetData(), stored.Data)
+				require.Equal(t, blob.GetEncodingType().String(), stored.Encoding)
+			}
+			_, err = store.GetCurrentExecution(ctx, &persistence.GetCurrentExecutionRequest{ShardID: 1, NamespaceID: "ns", WorkflowID: tc.workflow})
+			if tc.invalidHistory || tc.oversizedTree || tc.invalidTask {
+				require.ErrorAs(t, err, new(*serviceerror.NotFound))
+			} else {
+				require.NoError(t, err)
+			}
+			if tc.invalidTask {
+				req.NewWorkflowSnapshot.Tasks = nil
+				_, err = store.CreateWorkflowExecution(ctx, req)
+				require.NoError(t, err)
+				nodeCount, err = store.history.nodes.CountDocuments(ctx, bson.D{{Key: "_id", Value: nodeKey}})
+				require.NoError(t, err)
+				require.EqualValues(t, 1, nodeCount)
+			}
+		})
+	}
 }

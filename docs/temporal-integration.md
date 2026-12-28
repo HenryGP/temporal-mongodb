@@ -4,7 +4,7 @@
 
 This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queues, Queue V2, and Nexus endpoint stores are exposed by the factory. The schema command initializes and upgrades the schema; a separate custom server entry point is available. Compatibility remains a target: persistence suites and isolated workflow and replication smoke tests pass, while broader workflows, replication failures, and operational testing remain. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
-The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
+The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Current local integration tests use PostgreSQL visibility, but the intended deployment is MongoDB-only. MongoDB visibility is required work for this implementation; PostgreSQL is temporary test infrastructure and does not meet the deployment goal.
 
 ## Integration path
 
@@ -107,15 +107,16 @@ Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue inc
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
-Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. PostgreSQL visibility requires its own database and versioned Temporal visibility schema.
+Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. The custom server must wire both MongoDB factories and expose schema lifecycle for visibility collections and indexes. PostgreSQL visibility currently requires its own database and versioned Temporal visibility schema only for the existing integration tests; it is not the target deployment.
 
 ## Delivery sequence
 
 1. Define and validate the MongoDB configuration and lifecycle, including error propagation from the no-error `NewFactory` seam.
-2. Build the custom server entry point and load configuration with MongoDB core persistence and PostgreSQL visibility.
+2. Build the custom server entry point and load configuration with MongoDB core persistence and PostgreSQL visibility for current integration tests.
 3. Implement each store in the order in the [implementation plan](../IMPLEMENTATION_PLAN.md), with interface assertions and focused behavior checks.
 4. Run Temporal's applicable persistence suites, then exercise complete workflows, restarts, concurrency, failures, and database failover before claiming compatibility.
-5. Record tested Temporal and MongoDB versions and repeat the interface and behavior review on every Temporal upgrade.
+5. Implement and wire MongoDB visibility, then verify end-to-end workflows and visibility queries with no PostgreSQL dependency.
+6. Record tested Temporal and MongoDB versions and repeat the interface and behavior review on every Temporal upgrade.
 
 ## Upstream references
 

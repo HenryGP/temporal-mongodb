@@ -11,7 +11,7 @@ These runs were performed locally on 2026-12-28 on an Apple M4 host. The three-n
 
 Isolated test-only fault-injection runs verified namespace DLQ insertion and merge recovery, history DLQ V2 insertion and merge recovery with transition history enabled, and legacy history DLQ insertion and merge recovery with transition history disabled.
 
-The recorded workflow and replication cases are small and isolated. Concurrent production workloads, additional DLQ failure and merge scenarios, interrupted and ambiguous commits under failover, database recovery under load, rolling upgrades, authorization and deployment topologies remain unverified. MongoDB visibility is not implemented; the tested server uses PostgreSQL visibility.
+The recorded workflow and replication cases are small and isolated. Concurrent production workloads, additional DLQ failure and merge scenarios, interrupted and ambiguous commits under failover, database recovery under load, rolling upgrades, authorization and deployment topologies remain unverified. MongoDB visibility is not implemented; the tested server uses PostgreSQL visibility. PostgreSQL is temporary test infrastructure: a MongoDB-only deployment, including visibility, is an explicit implementation goal and remains incomplete.
 
 See [local development](local-development.md) for reproducible test commands and [the implementation plan](../IMPLEMENTATION_PLAN.md) for remaining work.
 

@@ -2,7 +2,7 @@
 
 This project is a separate Go module that implements Temporal Server persistence interfaces using MongoDB. Its compatibility target is **Temporal Server v1.33.0 and Go 1.27.5**. The Temporal custom datastore interface is experimental; the pin is a development target, not a released compatibility guarantee.
 
-The schema command initializes and upgrades MongoDB indexes and metadata. The factory exposes shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queue, Queue V2, and Nexus endpoint stores. A separate custom Temporal Server entry point and local PostgreSQL visibility configuration are available. An isolated local server run has exercised selected workflow and visibility behavior, including recovery across a server restart. MongoDB visibility is a separate milestone.
+The schema command initializes and upgrades MongoDB indexes and metadata. The factory exposes shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queue, Queue V2, and Nexus endpoint stores. A separate custom Temporal Server entry point and local PostgreSQL visibility configuration are available for current integration tests. An isolated local server run has exercised selected workflow and PostgreSQL visibility behavior, including recovery across a server restart. The intended deployment is MongoDB-only, so implementing and validating MongoDB visibility is required before that goal is complete.
 
 Statuses describe the scope implemented and verified so far. Mark a milestone complete only when all of its deliverables are implemented and verified. Passing individual persistence suites is not a production-readiness claim.
 
@@ -94,22 +94,23 @@ Remaining:
 - Expand backup and restore testing to live workloads and complete migration and rolling-compatibility validation; document recovery procedures and operational limits.
 - Publish reproducible compatibility results before describing a release as production-ready.
 
-### 10. MongoDB visibility — Not started
+### 10. MongoDB visibility — Required, not started
 
-PostgreSQL visibility is the planned first integration; MongoDB visibility is a separate deliverable.
+Current server integration tests use PostgreSQL visibility, but the intended deployment keeps both Temporal persistence and visibility in MongoDB. PostgreSQL is test infrastructure only and does not satisfy the MongoDB-only deployment goal.
 
 Remaining:
 
 - Design collections, indexes and representation of search attributes, ordering and pagination.
 - Implement visibility writes, filtering, counts and supported queries; handle schema and index lifecycle.
-- Run applicable conformance tests and evaluate correctness, limits and performance before declaring MongoDB visibility supported.
+- Wire the MongoDB visibility factory into the custom Temporal Server and provide a MongoDB-only example configuration and schema initialization path.
+- Run applicable conformance tests and end-to-end workflows using MongoDB visibility, and evaluate correctness, limits and performance before declaring the MongoDB-only deployment goal complete.
 
 ## Recommended remaining sequence
 
 1. Expand concurrency, failure, migration and recovery coverage across the factory stores.
 2. Complete failover, load, backup/restore and rolling-upgrade validation; publish reproducible compatibility results and operational guidance.
 3. Expand authorized server-level workflow and replication testing, including failure recovery and both DLQ paths.
-4. Design and implement MongoDB visibility if it is required for the intended release.
+4. Design and implement MongoDB visibility, wire it into the custom server, and run the complete workflow and visibility test set without PostgreSQL.
 
 ## Engineering principles
 

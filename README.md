@@ -1,6 +1,6 @@
 # Temporal MongoDB Persistence
 
-An independently maintained MongoDB persistence backend for Temporal Server. The project includes a custom server entry point, schema initialization, and MongoDB stores for core Temporal persistence. PostgreSQL is used for visibility. Store-level suites and selected server workflows pass locally; broader workflow, failure, and operational validation remains in progress.
+An independently maintained MongoDB persistence backend for Temporal Server. The project includes a custom server entry point, schema initialization, and MongoDB stores for core Temporal persistence. Current integration tests use PostgreSQL for visibility, but the deployment goal is a purely MongoDB-backed Temporal installation, including visibility. MongoDB visibility remains to be implemented. Store-level suites and selected server workflows pass locally; broader workflow, failure, and operational validation remains in progress.
 
 ## Local development
 

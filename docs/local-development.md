@@ -206,7 +206,7 @@ MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=tru
 
 These tests cover supported search-attribute types and operators, mapped custom attributes, missing values, system fields, counts and grouping, admin and CHASM visibility, malformed queries and tokens, concurrent pagination inserts, and concurrent conditional updates.
 
-The isolated primary failover check uses three temporary Podman MongoDB containers and a separate replica set. It steps down that set's primary, checks a workflow mutation and shard fencing after election, then removes only its own containers and network. It does not use or remove the development database volume. It requires at least 4 GiB assigned to the Podman machine; the script checks this before creating containers:
+The isolated primary failover check uses three temporary Podman MongoDB containers and a separate replica set. It injects a visibility write-concern error and retries the idempotent write, runs 12 workers × 50 conditional visibility upserts during primary stepdown, injects an execution transaction `UnknownTransactionCommitResult` while the visibility workload is active, and verifies commit retry, final visibility versions, a workflow mutation, and shard fencing after election. It then removes only its own containers and network; it does not use or remove the development database volume. It requires a Podman machine configured with at least 4 GiB; the script checks the VM allocation (or available host memory) before creating containers:
 
 ```sh
 scripts/test-podman-failover.sh

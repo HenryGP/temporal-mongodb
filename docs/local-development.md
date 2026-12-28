@@ -263,7 +263,7 @@ For an automated isolated run that creates and removes its own database, starts 
 scripts/test-temporal-integration.sh
 ```
 
-That script requires the development Podman MongoDB replica set and the sample's localhost ports to be unused. It does not alter the `temporal_plugin_test` database. The separate replication script exercises MongoDB visibility on both clusters.
+That script requires the development Podman MongoDB replica set and the sample's localhost ports to be unused. It does not alter the `temporal_plugin_test` database. For running Go SDK samples against the persistent custom server, see the [samples-go guide](samples-go.md). The separate replication script exercises MongoDB visibility on both clusters.
 
 Run all store-level upstream suites and focused checks against the replica set with:
 

@@ -13,4 +13,4 @@ make setup
 
 Run the project checks with `make format`, `make lint`, `make test`, and `make build`. Start the development MongoDB replica set with `make podman-up` and stop it with `make podman-down`.
 
-See the [Temporal integration design](docs/temporal-integration.md), [deployment and operations guide](docs/operations.md), [implementation plan](IMPLEMENTATION_PLAN.md), [development compatibility record](docs/compatibility.md), [contribution guide](CONTRIBUTING.md), and [Apache License 2.0](LICENSE).
+See the [Temporal integration design](docs/temporal-integration.md), [deployment and operations guide](docs/operations.md), [samples-go local-server guide](docs/samples-go.md), [implementation plan](IMPLEMENTATION_PLAN.md), [development compatibility record](docs/compatibility.md), [contribution guide](CONTRIBUTING.md), and [Apache License 2.0](LICENSE).

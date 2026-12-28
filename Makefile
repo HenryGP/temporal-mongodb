@@ -1,4 +1,4 @@
-.PHONY: setup format lint test test-integration test-upstream-history test-upstream-execution test-upstream-queue-v2 test-upstream-matching test-upstream-legacy-queue build podman-up podman-down hooks
+.PHONY: setup format lint test test-integration test-upstream-history test-upstream-execution test-upstream-queue-v2 test-upstream-matching test-upstream-legacy-queue build dev-server podman-up podman-down hooks
 
 PODMAN_COMPOSE ?= podman-compose
 
@@ -40,6 +40,9 @@ test-upstream-legacy-queue:
 
 build:
 	GOWORK=off mise exec -- go build ./...
+
+dev-server:
+	scripts/start-dev-server.sh
 
 podman-up:
 	$(PODMAN_COMPOSE) up -d

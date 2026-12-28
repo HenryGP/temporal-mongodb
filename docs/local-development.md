@@ -244,30 +244,42 @@ GOWORK=off mise exec -- go build -o /tmp/temporal-mongodb-server ./cmd/temporal-
 
 ### Deploy the custom server locally
 
-This starts the custom Temporal Server process with MongoDB for both core persistence and visibility. Use a disposable database name for testing; schema initialization and server startup write to that database. The commands below use the Podman development replica set and do not require a separate PostgreSQL or Elasticsearch service.
-
-In the first terminal, start MongoDB and configure the database. The named Podman volume persists after the containers stop:
+For a one-command local start similar to Temporal CLI's development server, run this from the plugin repository:
 
 ```sh
-make podman-up
+make dev-server
+```
+
+This starts the Podman MongoDB replica set, builds the custom server from the pinned Go module dependency, initializes the selected MongoDB database, and runs Temporal in the foreground on `127.0.0.1:7233`. Use a disposable database name for testing; schema initialization and server startup write to that database. Press Ctrl-C to stop the server. MongoDB stays running so its named volume and test data are preserved; stop it with `make podman-down` when finished. On macOS, start the Podman machine first if needed with `podman machine start`.
+
+The default database is `temporal`. Set the database and MongoDB URI before starting to use another local database:
+
+```sh
 export MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true'
 export MONGODB_DATABASE='temporal_plugin_test'
+make dev-server
 ```
 
-Initialize the plugin schema in that database, then build the custom server binary:
+To build against a separate local Temporal source checkout instead of the pinned module dependency, set `TEMPORAL_SERVER_DIR`:
 
 ```sh
-GOWORK=off mise exec -- go run ./cmd/temporal-mongodb schema-init -database "$MONGODB_DATABASE"
-GOWORK=off mise exec -- go build -o /tmp/temporal-mongodb-server ./cmd/temporal-server
+TEMPORAL_SERVER_DIR=../temporal make dev-server
 ```
 
-Start the server from the repository root. Keep this terminal open while testing:
+For a MongoDB instance that is already running outside this repo's Podman Compose setup, set `START_LOCAL_MONGODB=0`. The URI and database environment variables are passed to both schema initialization and the server configuration:
 
 ```sh
-/tmp/temporal-mongodb-server -config-file config/development-mongodb.yaml
+START_LOCAL_MONGODB=0 MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0' \
+  MONGODB_DATABASE=temporal_plugin_test make dev-server
 ```
 
-The configuration template reads the same `MONGODB_URI` and `MONGODB_DATABASE` environment variables. The default service set starts frontend, history, matching, and worker services; the frontend gRPC endpoint is `127.0.0.1:7233`. The server process must be the custom binary because the standard Temporal Server binary does not load this plugin from YAML.
+Unlike Temporal CLI's development server, this custom server does not automatically register a `default` Namespace. Install the [Temporal CLI](https://docs.temporal.io/cli/setup-cli) (`brew install temporal` on macOS), then create it once in a second terminal while the server is running:
+
+```sh
+temporal operator namespace create --namespace default --address 127.0.0.1:7233
+```
+
+The default service set starts frontend, history, matching, and worker services. The frontend gRPC endpoint is `127.0.0.1:7233`. The standard Temporal Server binary does not load this plugin from YAML, so this workflow builds and runs the custom entry point.
 
 In a second terminal, repeat the MongoDB environment exports and run a workflow/visibility smoke test against the server:
 

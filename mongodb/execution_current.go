@@ -14,7 +14,6 @@ import (
 	"go.temporal.io/server/common/persistence"
 )
 
-//nolint:unused // Used by the execution store as its remaining methods are implemented.
 type currentExecutionKey struct {
 	ShardID     int32  `bson:"shard_id"`
 	NamespaceID string `bson:"namespace_id"`
@@ -22,7 +21,6 @@ type currentExecutionKey struct {
 	ArchetypeID int32  `bson:"archetype_id"`
 }
 
-//nolint:unused // Used by the execution store as its remaining methods are implemented.
 type currentExecutionDocument struct {
 	ID               currentExecutionKey             `bson:"_id"`
 	RunID            string                          `bson:"run_id"`
@@ -34,14 +32,13 @@ type currentExecutionDocument struct {
 	StartTime        *time.Time                      `bson:"start_time"`
 }
 
-//nolint:unused // The factory enables this store once the full interface is implemented.
 type executionRecords struct {
 	current, executions, components *mongo.Collection
+	replicationDLQ                  *mongo.Collection
 	historyTasks                    *historyTaskRecords
 	history                         *historyRecords
 }
 
-//nolint:unused // Exposed through the execution store once all required methods are implemented.
 func (s *executionRecords) GetCurrentExecution(ctx context.Context, req *persistence.GetCurrentExecutionRequest) (*persistence.InternalGetCurrentExecutionResponse, error) {
 	if req == nil {
 		return nil, serviceerror.NewInvalidArgument("current execution request is required")

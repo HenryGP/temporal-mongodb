@@ -15,7 +15,6 @@ import (
 	"go.temporal.io/server/common/persistence"
 )
 
-//nolint:unused // Used by the execution read path while the store is incomplete.
 type executionKey struct {
 	ShardID     int32  `bson:"shard_id"`
 	NamespaceID string `bson:"namespace_id"`
@@ -23,13 +22,11 @@ type executionKey struct {
 	RunID       string `bson:"run_id"`
 }
 
-//nolint:unused // Used by the execution read path while the store is incomplete.
 type storedBlob struct {
 	Data     []byte `bson:"data"`
 	Encoding string `bson:"encoding"`
 }
 
-//nolint:unused // Used by the execution read path while the store is incomplete.
 func (b *storedBlob) blob() *commonpb.DataBlob {
 	if b == nil {
 		return nil
@@ -37,7 +34,6 @@ func (b *storedBlob) blob() *commonpb.DataBlob {
 	return persistence.NewDataBlob(b.Data, b.Encoding)
 }
 
-//nolint:unused // Used by the execution read path while the store is incomplete.
 type executionDocument struct {
 	ID                    executionKey `bson:"_id"`
 	Info                  *storedBlob  `bson:"info"`
@@ -48,21 +44,18 @@ type executionDocument struct {
 	BufferedEventSequence int64        `bson:"buffered_event_sequence"`
 }
 
-//nolint:unused // Used by the execution read path while the store is incomplete.
 type componentKey struct {
 	Execution executionKey `bson:"execution"`
 	Kind      string       `bson:"kind"`
 	ID        string       `bson:"id"`
 }
 
-//nolint:unused // Used by the execution read path while the store is incomplete.
 type componentDocument struct {
 	ID       componentKey `bson:"_id"`
 	Data     *storedBlob  `bson:"data"`
 	Metadata *storedBlob  `bson:"metadata"`
 }
 
-//nolint:unused // The factory enables the execution store after the full interface is implemented.
 func (s *executionRecords) GetWorkflowExecution(ctx context.Context, req *persistence.GetWorkflowExecutionRequest) (*persistence.InternalGetWorkflowExecutionResponse, error) {
 	if req == nil {
 		return nil, serviceerror.NewInvalidArgument("workflow execution request is required")

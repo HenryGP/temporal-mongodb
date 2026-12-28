@@ -39,9 +39,12 @@ func (*Factory) NewFactory(
 	clusterName string,
 	logger log.Logger,
 	_ metrics.Handler,
-	_ serialization.Serializer,
+	serializer serialization.Serializer,
 ) persistence.DataStoreFactory {
-	f := &storeFactory{logger: logger, clusterName: clusterName}
+	if serializer == nil {
+		serializer = serialization.NewSerializer()
+	}
+	f := &storeFactory{logger: logger, clusterName: clusterName, serializer: serializer}
 	uri, database, err := validateConfig(cfg)
 	if err != nil {
 		f.err = err
@@ -64,6 +67,7 @@ type storeFactory struct {
 	database    *mongo.Database
 	logger      log.Logger
 	clusterName string
+	serializer  serialization.Serializer
 	closeOnce   sync.Once
 }
 
@@ -137,6 +141,11 @@ func (f *storeFactory) NewShardStore() (persistence.ShardStore, error) {
 	if f.err != nil {
 		return nil, f.unavailable("shard store")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyPersistenceSchema(ctx, f.database); err != nil {
+		return nil, fmt.Errorf("shard schema is not ready: %w", err)
+	}
 	collection := f.database.Collection("shards", options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority()))
 	return &shardStore{collection: collection, clusterName: f.clusterName}, nil
 }
@@ -155,7 +164,19 @@ func (f *storeFactory) NewMetadataStore() (persistence.MetadataStore, error) {
 }
 
 func (f *storeFactory) NewExecutionStore() (persistence.ExecutionStore, error) {
-	return nil, f.unavailable("execution store")
+	if f.err != nil {
+		return nil, f.unavailable("execution store")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyExecutionSchema(ctx, f.database); err != nil {
+		return nil, fmt.Errorf("execution schema is not ready: %w", err)
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	history := &historyRecords{nodes: f.database.Collection("history_nodes", opts), branches: f.database.Collection("history_branches", opts), branchUtil: persistence.NewHistoryBranchUtil(f.serializer)}
+	taskRecords := &historyTaskRecords{shards: f.database.Collection("shards", opts), tasks: f.database.Collection("history_tasks", opts)}
+	records := &executionRecords{current: f.database.Collection("current_executions", opts), executions: f.database.Collection("workflow_executions", opts), components: f.database.Collection("execution_components", opts), replicationDLQ: f.database.Collection("replication_dlq", opts), history: history, historyTasks: taskRecords}
+	return &executionStore{executionRecords: records, historyRecords: history, historyTaskRecords: taskRecords}, nil
 }
 
 func (f *storeFactory) NewQueue(queueType persistence.QueueType) (persistence.Queue, error) {
@@ -190,6 +211,11 @@ func (f *storeFactory) NewQueueV2() (persistence.QueueV2, error) {
 func (f *storeFactory) NewClusterMetadataStore() (persistence.ClusterMetadataStore, error) {
 	if f.err != nil {
 		return nil, f.unavailable("cluster metadata store")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyPersistenceSchema(ctx, f.database); err != nil {
+		return nil, fmt.Errorf("cluster metadata schema is not ready: %w", err)
 	}
 	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
 	return &clusterMetadataRecords{collection: f.database.Collection("cluster_metadata", opts), members: f.database.Collection("cluster_members", opts)}, nil

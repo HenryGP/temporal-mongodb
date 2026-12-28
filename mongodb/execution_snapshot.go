@@ -10,7 +10,6 @@ import (
 	"go.temporal.io/server/common/persistence"
 )
 
-//nolint:unused // Used by the snapshot insertion helper while the execution store is incomplete.
 func toStoredBlob(blob *commonpb.DataBlob) *storedBlob {
 	if blob == nil {
 		return nil
@@ -18,7 +17,6 @@ func toStoredBlob(blob *commonpb.DataBlob) *storedBlob {
 	return &storedBlob{Data: blob.GetData(), Encoding: blob.GetEncodingType().String()}
 }
 
-//nolint:unused // The execution store is not yet exposed by the factory.
 func (s *executionRecords) insertWorkflowSnapshot(ctx context.Context, shardID int32, snapshot *persistence.InternalWorkflowSnapshot) error {
 	if snapshot == nil || snapshot.ExecutionInfoBlob == nil || snapshot.ExecutionStateBlob == nil {
 		return serviceerror.NewInvalidArgument("workflow execution info and state are required")

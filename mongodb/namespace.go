@@ -86,7 +86,12 @@ func (s *namespaceRecords) RenameNamespace(ctx context.Context, req *persistence
 	if req == nil {
 		return serviceerror.NewInvalidArgument("namespace update is required")
 	}
-	return s.updateNamespace(ctx, req.InternalUpdateNamespaceRequest)
+	err := s.updateNamespace(ctx, req.InternalUpdateNamespaceRequest)
+	var exists *serviceerror.NamespaceAlreadyExists
+	if errors.As(err, &exists) {
+		return serviceerror.NewUnavailable("RenameNamespace: namespace name already exists")
+	}
+	return err
 }
 
 func (s *namespaceRecords) updateNamespace(ctx context.Context, req *persistence.InternalUpdateNamespaceRequest) error {

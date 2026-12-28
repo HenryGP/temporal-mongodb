@@ -30,6 +30,13 @@ func (s *creationTestStore) UpdateWorkflowExecution(ctx context.Context, req *pe
 	return s.records.UpdateWorkflowExecution(ctx, req)
 }
 
+func (s *creationTestStore) SetWorkflowExecution(ctx context.Context, req *persistence.InternalSetWorkflowExecutionRequest) error {
+	return s.records.SetWorkflowExecution(ctx, req)
+}
+func (s *creationTestStore) ConflictResolveWorkflowExecution(ctx context.Context, req *persistence.InternalConflictResolveWorkflowExecutionRequest) error {
+	return s.records.ConflictResolveWorkflowExecution(ctx, req)
+}
+
 func (s *creationTestStore) GetWorkflowExecution(ctx context.Context, req *persistence.GetWorkflowExecutionRequest) (*persistence.InternalGetWorkflowExecutionResponse, error) {
 	return s.records.GetWorkflowExecution(ctx, req)
 }
@@ -86,6 +93,24 @@ func TestUpstreamWorkflowCreation(t *testing.T) {
 		{"update zombie with new", base.TestUpdate_Zombie_WithNew},
 		{"update closed current", base.TestUpdate_ClosedWorkflow_IsCurrent},
 		{"update closed noncurrent", base.TestUpdate_ClosedWorkflow_IsNonCurrent},
+		{"conflict suppress", base.TestConflictResolve_SuppressCurrent},
+		{"conflict suppress current conflict", base.TestConflictResolve_SuppressCurrent_CurrentConflict},
+		{"conflict suppress reset conflict", base.TestConflictResolve_SuppressCurrent_Conflict_Case1},
+		{"conflict suppress mutation conflict", base.TestConflictResolve_SuppressCurrent_Conflict_Case2},
+		{"conflict suppress new", base.TestConflictResolve_SuppressCurrent_WithNew},
+		{"conflict suppress new CHASM", base.TestConflictResolve_SuppressCurrent_WithNew_CHASM},
+		{"conflict reset current", base.TestConflictResolve_ResetCurrent},
+		{"conflict reset current conflict", base.TestConflictResolve_ResetCurrent_CurrentConflict},
+		{"conflict reset condition", base.TestConflictResolve_ResetCurrent_Conflict},
+		{"conflict reset new", base.TestConflictResolve_ResetCurrent_WithNew},
+		{"conflict zombie", base.TestConflictResolve_Zombie},
+		{"conflict zombie current", base.TestConflictResolve_Zombie_CurrentConflict},
+		{"conflict zombie condition", base.TestConflictResolve_Zombie_Conflict},
+		{"conflict zombie new", base.TestConflictResolve_Zombie_WithNew},
+		{"set missing", base.TestSet_NotExists},
+		{"set conflict", base.TestSet_Conflict},
+		{"set", base.TestSet},
+		{"set CHASM", base.TestSet_CHASM},
 		{"delete existing", base.TestDelete_Exists},
 		{"delete missing", base.TestDelete_NotExists},
 		{"delete current", base.TestDeleteCurrent_IsCurrent},

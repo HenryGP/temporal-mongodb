@@ -1,6 +1,6 @@
 # Temporal MongoDB Persistence
 
-An independently maintained MongoDB persistence backend for Temporal Server. The project includes schema initialization and initial shard, namespace, cluster metadata, classic and fair matching, legacy queues, Queue V2, and Nexus endpoint stores; the other persistence stores and server integration are under development.
+An independently maintained MongoDB persistence backend for Temporal Server. The project includes a custom server entry point, schema initialization, and MongoDB stores for core Temporal persistence. PostgreSQL is used for visibility. Store-level conformance is under active development; server workflows and operational behavior have not yet been validated.
 
 ## Local development
 

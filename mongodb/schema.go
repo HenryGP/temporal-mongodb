@@ -156,7 +156,7 @@ func verifyLegacyQueueSchema(ctx context.Context, database *mongo.Database) erro
 	return nil
 }
 
-func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error {
+func verifyPersistenceSchema(ctx context.Context, database *mongo.Database) error {
 	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary())
 	var hello struct {
 		SetName        string `bson:"setName"`
@@ -167,7 +167,7 @@ func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error 
 		return fmt.Errorf("inspect mongodb deployment: %w", err)
 	}
 	if hello.SessionTimeout == nil || (hello.SetName == "" && hello.Message != "isdbgrid") {
-		return errors.New("namespace transactions require a MongoDB replica set or sharded cluster with sessions")
+		return errors.New("persistence transactions require a MongoDB replica set or sharded cluster with sessions")
 	}
 	var marker struct {
 		Version *int32 `bson:"version"`
@@ -175,9 +175,17 @@ func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error 
 	if err := database.Collection("schema_metadata", opts).FindOne(ctx, bson.D{{Key: "_id", Value: "core"}}).Decode(&marker); err != nil {
 		return fmt.Errorf("read schema marker: %w", err)
 	}
-	if marker.Version == nil || *marker.Version != 0 {
-		return errors.New("unsupported mongodb schema version: expected 0")
+	if marker.Version == nil || *marker.Version != 1 {
+		return errors.New("unsupported mongodb schema version: expected 1")
 	}
+	return nil
+}
+
+func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error {
+	if err := verifyPersistenceSchema(ctx, database); err != nil {
+		return err
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary())
 	var counter struct {
 		Version *int64 `bson:"notification_version"`
 	}
@@ -214,10 +222,10 @@ func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error 
 	return errors.New("required unique namespace name index is missing or incompatible")
 }
 
-// InitializeSchema verifies the initial marker and prepares namespace metadata.
-// Version zero records the scaffold state and does not indicate complete stores.
+// InitializeSchema applies repeatable schema steps and advances the marker after they succeed.
+// Version 1 upgrades the version 0 scaffold without rewriting existing records.
 func InitializeSchema(ctx context.Context, database *mongo.Database) error {
-	collection := database.Collection("schema_metadata")
+	collection := database.Collection("schema_metadata", options.Collection().SetWriteConcern(writeconcern.Majority()))
 	filter := bson.D{{Key: "_id", Value: "core"}}
 	update := bson.D{{Key: "$setOnInsert", Value: bson.D{{Key: "version", Value: int32(0)}}}}
 	_, err := collection.UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
@@ -230,8 +238,8 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if err := collection.FindOne(ctx, filter).Decode(&marker); err != nil {
 		return fmt.Errorf("read schema marker: %w", err)
 	}
-	if marker.Version == nil || *marker.Version != 0 {
-		return errors.New("unsupported mongodb schema version: expected 0")
+	if marker.Version == nil || (*marker.Version != 0 && *marker.Version != 1) {
+		return errors.New("unsupported mongodb schema version: expected 0 or 1")
 	}
 	collectionOptions := options.Collection().SetWriteConcern(writeconcern.Majority())
 	namespaces := database.Collection("namespaces", collectionOptions)
@@ -283,6 +291,8 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 		name       string
 		keys       bson.D
 	}{
+		{"current_executions", "current_execution_order", bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.namespace_id", Value: 1}, {Key: "_id.workflow_id", Value: 1}, {Key: "_id.archetype_id", Value: 1}}},
+		{"replication_dlq", "replication_dlq_order", bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.source", Value: 1}, {Key: "_id.task_id", Value: 1}}},
 		{"workflow_executions", "execution_scan_order", bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.namespace_id", Value: 1}, {Key: "_id.workflow_id", Value: 1}, {Key: "_id.run_id", Value: 1}}},
 		{"execution_components", "execution_component_order", bson.D{{Key: "_id.execution.shard_id", Value: 1}, {Key: "_id.execution.namespace_id", Value: 1}, {Key: "_id.execution.workflow_id", Value: 1}, {Key: "_id.execution.run_id", Value: 1}, {Key: "_id.kind", Value: 1}, {Key: "_id.id", Value: 1}}},
 	} {
@@ -323,6 +333,66 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	} {
 		if _, err := database.Collection(spec.collection, collectionOptions).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: spec.keys, Options: options.Index().SetName(spec.name)}); err != nil {
 			return fmt.Errorf("create %s index: %w", spec.name, err)
+		}
+	}
+	// The marker advances only after every idempotent step succeeds. Concurrent
+	// initializers can safely race; a failed step leaves version 0 for retry.
+	if _, err := collection.UpdateOne(ctx, bson.D{{Key: "_id", Value: "core"}, {Key: "version", Value: int32(0)}}, bson.D{{Key: "$set", Value: bson.D{{Key: "version", Value: int32(1)}}}}); err != nil {
+		return fmt.Errorf("advance schema version: %w", err)
+	}
+	if err := collection.FindOne(ctx, filter).Decode(&marker); err != nil {
+		return fmt.Errorf("verify schema version: %w", err)
+	}
+	if marker.Version == nil || *marker.Version != 1 {
+		return errors.New("schema migration did not reach version 1")
+	}
+	return nil
+}
+
+func verifyExecutionSchema(ctx context.Context, database *mongo.Database) error {
+	if err := verifyNamespaceSchema(ctx, database); err != nil {
+		return err
+	}
+	for _, spec := range []struct {
+		collection, name string
+		keys             bson.D
+	}{
+		{"history_nodes", "history_node_order", bson.D{{Key: "_id.shard_id", Value: int32(1)}, {Key: "_id.tree_id", Value: int32(1)}, {Key: "_id.branch_id", Value: int32(1)}, {Key: "_id.node_id", Value: int32(1)}, {Key: "_id.transaction_id", Value: int32(-1)}}},
+		{"history_branches", "history_branch_order", bson.D{{Key: "_id.shard_id", Value: int32(1)}, {Key: "_id.tree_id", Value: int32(1)}, {Key: "_id.branch_id", Value: int32(1)}}},
+		{"history_tasks", "history_task_order", bson.D{{Key: "_id.shard_id", Value: int32(1)}, {Key: "_id.category_id", Value: int32(1)}, {Key: "_id.fire_time_nanos", Value: int32(1)}, {Key: "_id.task_id", Value: int32(1)}}},
+		{"workflow_executions", "execution_scan_order", bson.D{{Key: "_id.shard_id", Value: int32(1)}, {Key: "_id.namespace_id", Value: int32(1)}, {Key: "_id.workflow_id", Value: int32(1)}, {Key: "_id.run_id", Value: int32(1)}}},
+		{"current_executions", "current_execution_order", bson.D{{Key: "_id.shard_id", Value: int32(1)}, {Key: "_id.namespace_id", Value: int32(1)}, {Key: "_id.workflow_id", Value: int32(1)}, {Key: "_id.archetype_id", Value: int32(1)}}},
+		{"execution_components", "execution_component_order", bson.D{{Key: "_id.execution.shard_id", Value: int32(1)}, {Key: "_id.execution.namespace_id", Value: int32(1)}, {Key: "_id.execution.workflow_id", Value: int32(1)}, {Key: "_id.execution.run_id", Value: int32(1)}, {Key: "_id.kind", Value: int32(1)}, {Key: "_id.id", Value: int32(1)}}},
+		{"replication_dlq", "replication_dlq_order", bson.D{{Key: "_id.shard_id", Value: int32(1)}, {Key: "_id.source", Value: int32(1)}, {Key: "_id.task_id", Value: int32(1)}}},
+	} {
+		cursor, err := database.Collection(spec.collection).Indexes().List(ctx)
+		if err != nil {
+			return fmt.Errorf("list %s indexes: %w", spec.collection, err)
+		}
+		found := false
+		for cursor.Next(ctx) {
+			var idx struct {
+				Name      string   `bson:"name"`
+				Keys      bson.D   `bson:"key"`
+				Sparse    bool     `bson:"sparse"`
+				Partial   bson.Raw `bson:"partialFilterExpression"`
+				Collation bson.Raw `bson:"collation"`
+			}
+			if err := cursor.Decode(&idx); err != nil {
+				_ = cursor.Close(ctx)
+				return err
+			}
+			if idx.Name == spec.name && reflect.DeepEqual(idx.Keys, spec.keys) && !idx.Sparse && len(idx.Partial) == 0 && len(idx.Collation) == 0 {
+				found = true
+			}
+		}
+		err = cursor.Err()
+		_ = cursor.Close(ctx)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("required index %s is missing or incompatible", spec.name)
 		}
 	}
 	return nil

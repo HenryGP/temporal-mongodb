@@ -36,13 +36,11 @@ func TestFactoryConfiguration(t *testing.T) {
 			t.Parallel()
 			factory := (&Factory{}).NewFactory(tc.cfg, nil, "", nil, nil, nil)
 			defer factory.Close()
-			store, err := factory.NewClusterMetadataStore()
 			if tc.want == "" {
-				if store == nil || err != nil {
-					t.Fatalf("got store %v, error %v; want a store without error", store, err)
-				}
+				require.NoError(t, factory.(*storeFactory).err)
 				return
 			}
+			store, err := factory.NewClusterMetadataStore()
 			if store != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got store %v, error %v; want nil store and error containing %q", store, err, tc.want)
 			}
@@ -93,7 +91,7 @@ func TestNamespaceFactorySchemaReadiness(t *testing.T) {
 	require.NoError(t, err)
 	_, err = factory.NewMetadataStore()
 	require.ErrorContains(t, err, "unique namespace name index")
-	_, err = db.Collection("schema_metadata").UpdateOne(ctx, bson.D{{Key: "_id", Value: "core"}}, bson.D{{Key: "$set", Value: bson.D{{Key: "version", Value: 1}}}})
+	_, err = db.Collection("schema_metadata").UpdateOne(ctx, bson.D{{Key: "_id", Value: "core"}}, bson.D{{Key: "$set", Value: bson.D{{Key: "version", Value: 2}}}})
 	require.NoError(t, err)
 	_, err = factory.NewMetadataStore()
 	require.ErrorContains(t, err, "unsupported mongodb schema version")
@@ -115,4 +113,30 @@ func TestFactoryOwnsClient(t *testing.T) {
 	}
 	factory.Close()
 	factory.Close()
+}
+
+func TestExecutionFactorySchemaReadiness(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_execution_factory_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	factory := (&Factory{}).NewFactory(config.CustomDatastoreConfig{Name: "mongodb", IndexName: "test", Options: map[string]any{"uri": uri, "database": db.Name()}}, nil, "test", nil, nil, nil)
+	t.Cleanup(factory.Close)
+	_, err = factory.NewExecutionStore()
+	require.ErrorContains(t, err, "execution schema is not ready")
+	require.NoError(t, InitializeSchema(ctx, db))
+	_, err = factory.NewExecutionStore()
+	require.NoError(t, err)
+	require.NoError(t, db.Collection("replication_dlq").Indexes().DropOne(ctx, "replication_dlq_order"))
+	_, err = factory.NewExecutionStore()
+	require.ErrorContains(t, err, "replication_dlq_order")
+	require.NoError(t, InitializeSchema(ctx, db))
+	_, err = factory.NewExecutionStore()
+	require.NoError(t, err)
 }

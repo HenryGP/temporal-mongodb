@@ -13,7 +13,6 @@ import (
 	"go.temporal.io/server/common/persistence/serialization"
 )
 
-//nolint:unused // The factory enables this operation when the execution store is complete.
 func (s *executionRecords) CreateWorkflowExecution(ctx context.Context, req *persistence.InternalCreateWorkflowExecutionRequest) (*persistence.InternalCreateWorkflowExecutionResponse, error) {
 	if req == nil || req.NewWorkflowSnapshot.ExecutionState == nil || req.NewWorkflowSnapshot.ExecutionInfoBlob == nil || req.NewWorkflowSnapshot.ExecutionStateBlob == nil {
 		return nil, serviceerror.NewInvalidArgument("workflow snapshot and execution state are required")

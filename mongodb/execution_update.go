@@ -18,8 +18,6 @@ import (
 
 // UpdateWorkflowExecution appends history first, then atomically updates mutable state,
 // current execution, tasks, and any continue-as-new snapshot under the shard fence.
-//
-//nolint:unused // The execution store is not yet exposed by the factory.
 func (s *executionRecords) UpdateWorkflowExecution(ctx context.Context, req *persistence.InternalUpdateWorkflowExecutionRequest) error {
 	if req == nil {
 		return serviceerror.NewInvalidArgument("workflow update is required")
@@ -114,7 +112,6 @@ func (s *executionRecords) UpdateWorkflowExecution(ctx context.Context, req *per
 	return serviceerror.NewUnavailablef("UpdateWorkflowExecution: %v", err)
 }
 
-//nolint:unused // Used by the internal mutation path until the store is exposed.
 func (s *executionRecords) applyWorkflowMutation(ctx context.Context, shard int32, m *persistence.InternalWorkflowMutation) error {
 	key := executionKey{ShardID: shard, NamespaceID: m.NamespaceID, WorkflowID: m.WorkflowID, RunID: m.RunID}
 	var old executionDocument

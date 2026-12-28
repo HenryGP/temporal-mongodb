@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, classic and fair matching, legacy queues, Queue V2, and Nexus endpoint stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queues, Queue V2, and Nexus endpoint stores are exposed by the factory. The schema command initializes and upgrades the schema; a separate custom server entry point is available. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -17,7 +17,7 @@ Custom server entry point
   -> Temporal managers and MongoDB-backed stores
 ```
 
-The entry point will load a full Temporal configuration, select services, construct the plugin factory, and pass it through `temporal.WithCustomDataStoreFactory`. It must handle startup errors and graceful shutdown. Temporal offers `WithServerConfigFilePath`, `WithConfigLoader`, and `WithConfig` for supplying configuration. PostgreSQL visibility also requires the PostgreSQL SQL plugin to be linked into the custom binary, as in Temporal's server entry point.
+The entry point loads a Temporal configuration, selects services, constructs the plugin factory, and passes it through `temporal.WithCustomDataStoreFactory`. It reports startup errors and uses Temporal's interrupt channel for shutdown. Temporal offers `WithServerConfigFilePath`, `WithConfigLoader`, and `WithConfig` for supplying configuration. PostgreSQL visibility also requires the PostgreSQL SQL plugin to be linked into the custom binary, as in Temporal's server entry point.
 
 Temporal's `DataStoreFactoryProvider` selects the backend using the datastore named by `persistence.defaultStore`. For a custom datastore it calls the injected factory with the custom configuration, resolver, cluster name, logger, metrics handler, and serializer. Temporal builds its managers around the resulting stores and applies its own wrappers. The provider can be invoked during cluster metadata initialization, system namespace initialization, and service initialization, so factory construction and resource ownership must support multiple instances. Temporal calls the datastore factory's `Close` through lifecycle hooks; initialization paths also need to release their resources. Store closures and factory closure must not prematurely close resources shared by another instance.
 
@@ -42,7 +42,7 @@ Each returned store has its own interface in `common/persistence/persistence_int
 
 ## Configuration design
 
-This fragment shows the intended shape only. It is not a runnable configuration: connection management, credentials, the server entry point, and schema setup remain to be implemented. Add it to a complete Temporal configuration based on the pinned release's examples when the plugin supports it.
+This fragment shows the datastore configuration shape. For a complete local example, see `config/development-mongodb.yaml`; PostgreSQL visibility schema setup and server workflow validation remain necessary.
 
 ```yaml
 persistence:
@@ -67,23 +67,23 @@ persistence:
         password: temporal
 ```
 
-`defaultStore` and `visibilityStore` name entries in `datastores`. Temporal requires a visibility store and validates that each datastore specifies one backend. `customDatastore` exposes `name`, `indexName`, and an untyped `options` map; the plugin must define and validate its own option schema. `indexName` is Temporal's identifier for the custom datastore and should be unique across configured custom and visibility stores. Its mapping to a MongoDB database remains a design decision. The sample credentials are placeholders for local development; configuration and secret handling need their own design. The number of history shards is a cluster initialization choice and must be planned before first startup.
+`defaultStore` and `visibilityStore` name entries in `datastores`. Temporal requires a visibility store and validates that each datastore specifies one backend. `customDatastore` exposes `name`, `indexName`, and an untyped `options` map; the plugin must define and validate its own option schema. `indexName` is Temporal's identifier for the custom datastore and should be unique across configured custom and visibility stores. The MongoDB database is configured separately with `options.database`. The sample credentials are placeholders for local development; configuration and secret handling need their own design. The number of history shards is a cluster initialization choice and must be planned before first startup.
 
-The factory requires `name: mongodb`, a nonempty `indexName`, a MongoDB connection string in `options.uri`, and a database name in `options.database`. The database name is separate from Temporal's `indexName`. The driver validates connection options during client creation. Client creation does not establish that the database is reachable or that authentication and permissions work; operations report those errors. Configuration errors are reported by store constructors because Temporal's `NewFactory` cannot return an error. The remaining unimplemented stores fail at construction. Each factory owns its client and closes it on shutdown. The URI is not included in this package's errors.
+The factory requires `name: mongodb`, a nonempty `indexName`, a MongoDB connection string in `options.uri`, and a database name in `options.database`. The database name is separate from Temporal's `indexName`. The driver validates connection options during client creation. Client creation does not establish that the database is reachable or that authentication and permissions work; operations report those errors. Configuration errors are reported by store constructors because Temporal's `NewFactory` cannot return an error. Each factory owns its client and closes it on shutdown. The URI is not included in this package's errors.
 
 ## Shard store
 
 The `shards` collection uses the Temporal shard ID as `_id`, with `range_id`, serialized `data`, and its `encoding`. MongoDB's default unique `_id` index provides shard identity. Create handles concurrent insert races by reading the winning document. Updates match both the shard ID and previous range ID in a single conditional write; a mismatch is reported as Temporal's `ShardOwnershipLostError`. Reads use the primary with majority read concern and writes use majority write concern.
 
-This implements shard operations only. A successful ownership check is a point-in-time observation and cannot protect a subsequent independent write. Workflow and history-task operations must enforce the shard fence inside their own atomic write or transaction. Ambiguous writes, failover, the upstream persistence suite, and full server integration remain to be tested before compatibility is claimed.
+A successful ownership check is a point-in-time observation and cannot protect a subsequent independent write. Workflow and history-task writes enforce the shard fence in their transactions. The upstream shard suite passes through the factory; broader ambiguous-write, failover, and server integration checks remain.
 
 ## Cluster metadata records
 
-Cluster records use `cluster_metadata`, keyed by cluster name in `_id`. A new record starts at version 1; updates match the existing version and advance it atomically. Conflicting creates and stale updates return errors. Membership records use `cluster_members`, keyed by host ID, and include role, address, heartbeat, session start, and expiry. The store supports listing, filtering, pagination, and pruning expired members. Both collections use primary reads and majority read and write concerns; the factory creates the store. Further upstream conformance, failover, and load tests remain outstanding.
+Cluster records use `cluster_metadata`, keyed by cluster name in `_id`. A new record starts at version 1; updates match the existing version and advance it atomically. Conflicting creates and stale updates return errors. Membership records use `cluster_members`, keyed by host ID, and include role, address, heartbeat, session start, and expiry. The store supports listing, filtering, pagination, and pruning expired members. Both collections use primary reads and majority read and write concerns; the factory creates the store. The upstream cluster metadata suite passes through the factory. Broader failover and load tests remain outstanding.
 
 ## Namespace records
 
-Initial namespace operations use `namespaces` documents keyed by the 16-byte namespace UUID in `_id`. Documents hold the name, serialized data, encoding, global flag, and notification version. Listing orders UUIDs and returns the last ID as its page token. Schema initialization creates a unique name index and a global notification counter initialized to 1. Creation increments the counter and inserts the namespace in one majority-committed transaction. Updates and renames match the supplied global notification version and atomically increment it while replacing the namespace record. Failure rolls both changes back. Deletion by ID or name is idempotent and does not advance the global counter, matching the upstream SQL store. The factory checks the schema marker, counter, unique index, and transaction-capable topology before returning the store. Run schema initialization first. Upstream conformance and failover testing remain.
+Initial namespace operations use `namespaces` documents keyed by the 16-byte namespace UUID in `_id`. Documents hold the name, serialized data, encoding, global flag, and notification version. Listing orders UUIDs and returns the last ID as its page token. Schema initialization creates a unique name index and a global notification counter initialized to 1. Creation increments the counter and inserts the namespace in one majority-committed transaction. Updates and renames match the supplied global notification version and atomically increment it while replacing the namespace record. Failure rolls both changes back. Deletion by ID or name is idempotent and does not advance the global counter, matching the upstream SQL store. The factory checks the schema marker, counter, unique index, and transaction-capable topology before returning the store. Run schema initialization first. The applicable upstream namespace suite passes through the factory; Cassandra-specific rename behavior is excluded. Broader failover testing remains.
 
 ## History records
 
@@ -95,15 +95,15 @@ Forking a history branch writes the supplied serialized tree information under t
 
 Branch deletion atomically removes the branch record and the node ranges supplied by Temporal's history manager. The manager determines which ancestor ranges are safe to delete. Listing branches uses a page token containing the last shard, tree, and branch IDs.
 
-These operations are not yet wired into the execution store. Temporal v1.33.0's `HistoryV2PersistenceSuite` passes through a test-only adapter that exposes the history methods to Temporal's execution manager. That does not validate the full execution store or a running server. The eventual factory must configure suitable read and write concerns. Broader failure and failover tests remain necessary before using them as Temporal persistence.
+These operations are wired into the factory execution store. Temporal v1.33.0's `HistoryV2PersistenceSuite` and history-events suite pass through the factory with majority writes and primary reads. Those tests do not validate a running server. Broader failure and failover tests remain necessary before using them as Temporal persistence.
 
 ## History tasks
 
-Initial history task operations store immediate and scheduled task blobs in `history_tasks`, keyed by shard, category, fire time in nanoseconds, and task ID. A compound index supports ordered range reads. Insertions update a shard fence and insert tasks in one majority-committed transaction: the write to the shard document makes a concurrent ownership change conflict with the transaction. This serializes guarded writes for the same shard and needs load and failover testing. Reads and completion support immediate and scheduled categories. The operations are not yet wired into the execution store, and workflow updates must include their task writes and shard fence in the same transaction.
+Initial history task operations store immediate and scheduled task blobs in `history_tasks`, keyed by shard, category, fire time in nanoseconds, and task ID. A compound index supports ordered range reads. Insertions update a shard fence and insert tasks in one majority-committed transaction: the write to the shard document makes a concurrent ownership change conflict with the transaction. This serializes guarded writes for the same shard and needs load and failover testing. Reads and completion support immediate and scheduled categories. Workflow updates include task writes and the shard fence in the same transaction. The upstream history-task suite passes through the factory.
 
 ## Queue V2
 
-Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue increments the queue's last message ID and inserts the message in one majority-committed transaction. Range deletion updates the minimum visible ID and deletes the eligible messages transactionally; the last message is retained as in Temporal's SQL backend. Schema initialization creates ordering indexes, and the factory checks schema readiness before creating the store. Temporal v1.33.0's shared Queue V2 suite passes locally through the factory. The execution store’s replication DLQ remains separate work.
+Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue increments the queue's last message ID and inserts the message in one majority-committed transaction. Range deletion updates the minimum visible ID and deletes the eligible messages transactionally; the last message is retained as in Temporal's SQL backend. Schema initialization creates ordering indexes, and the factory checks schema readiness before creating the store. Temporal v1.33.0's shared Queue V2 suite passes locally through the factory. The execution store’s replication DLQ is a separate collection keyed by shard, source cluster, and task ID.
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
@@ -112,7 +112,7 @@ Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreF
 ## Delivery sequence
 
 1. Define and validate the MongoDB configuration and lifecycle, including error propagation from the no-error `NewFactory` seam.
-2. Add the custom server entry point and configuration loading, wiring the factory and PostgreSQL visibility. Keep startup explicitly unavailable until the required stores exist.
+2. Build the custom server entry point and load configuration with MongoDB core persistence and PostgreSQL visibility.
 3. Implement each store in the order in the [implementation plan](../IMPLEMENTATION_PLAN.md), with interface assertions and focused behavior checks.
 4. Run Temporal's applicable persistence suites, then exercise complete workflows, restarts, concurrency, failures, and database failover before claiming compatibility.
 5. Record tested Temporal and MongoDB versions and repeat the interface and behavior review on every Temporal upgrade.
@@ -136,11 +136,7 @@ As in Temporal v1.33's SQL implementation, creation appends initial history befo
 
 The creation tests also exercise duplicate runs, a shard transfer before the guarded write, and a commit response labeled `UnknownTransactionCommitResult`. The last case runs only when `MONGODB_FAILPOINT_TEST_URI` points to a dedicated disposable MongoDB instance started with test commands enabled. The injected response verifies the driver's commit retry and checks that one execution, current record, and task remain. It does not simulate every possible network failure or failover.
 
-The partial execution store is also exercised through a test-only adapter using selected Temporal v1.33 creation tests. Those cases do not establish conformance for update, conflict resolution, or the complete execution store. Snapshot tests cover all currently represented component types and confirm rollback when an individual component exceeds MongoDB’s BSON document limit.
-
-The upstream `TestCreate_Conflict` case passes through the test-only adapter, including Temporal’s expected `WorkflowConditionFailedError`. The full suite also requires execution operations that have not been implemented.
-
-Workflow execution deletion removes its execution and component records in one transaction. Current-execution deletion filters by run ID and archetype so a request for an older run does not delete the current one. Four Temporal v1.33 upstream deletion cases pass through the test-only adapter; the execution store remains unavailable through the factory.
+The upstream Temporal v1.33 mutable-state and history-task suites pass through the factory; the upstream scan case is Cassandra-specific and is skipped. Focused MongoDB tests cover scan pagination and replication DLQ operations. Snapshot tests cover component types and rollback when a component exceeds MongoDB’s BSON document limit. Workflow execution deletion removes execution and component records transactionally; current-execution deletion filters by run ID and archetype. Conformance tests do not establish end-to-end server compatibility.
 
 ## Matching task stores
 

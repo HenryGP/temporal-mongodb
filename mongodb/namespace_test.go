@@ -145,8 +145,8 @@ func TestUpdateNamespace(t *testing.T) {
 
 	update.Name = "second"
 	update.NotificationVersion = 4
-	var exists *serviceerror.NamespaceAlreadyExists
-	require.ErrorAs(t, s.RenameNamespace(ctx, &persistence.InternalRenameNamespaceRequest{InternalUpdateNamespaceRequest: update, PreviousName: "first"}), &exists)
+	var unavailable *serviceerror.Unavailable
+	require.ErrorAs(t, s.RenameNamespace(ctx, &persistence.InternalRenameNamespaceRequest{InternalUpdateNamespaceRequest: update, PreviousName: "first"}), &unavailable)
 	update.Name = "renamed"
 	require.NoError(t, s.RenameNamespace(ctx, &persistence.InternalRenameNamespaceRequest{InternalUpdateNamespaceRequest: update, PreviousName: "first"}))
 	_, err = s.GetNamespace(ctx, &persistence.GetNamespaceRequest{Name: "first"})

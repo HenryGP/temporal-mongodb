@@ -2,7 +2,7 @@
 
 This project is a separate Go module that implements Temporal Server persistence interfaces using MongoDB. Its compatibility target is **Temporal Server v1.33.0 and Go 1.27.5**. The Temporal custom datastore interface is experimental; the pin is a development target, not a released compatibility guarantee.
 
-The executable initializes the MongoDB schema marker and indexes. It does **not** start Temporal Server. The factory exposes shard, namespace, cluster metadata, classic and fair matching, legacy queue, Queue V2, and Nexus endpoint stores. **The execution store is not available through the factory**, so the plugin cannot yet back a complete Temporal Server. The planned first server integration uses MongoDB for core persistence and PostgreSQL for visibility; MongoDB visibility is a separate milestone.
+The schema command initializes and upgrades MongoDB indexes and metadata. The factory exposes shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queue, Queue V2, and Nexus endpoint stores. A separate custom Temporal Server entry point and local PostgreSQL visibility configuration are available, but server startup and workflow behavior remain unverified. MongoDB visibility is a separate milestone.
 
 Statuses describe the scope implemented and verified so far. Mark a milestone complete only when all of its deliverables are implemented and verified. Passing individual persistence suites is not a production-readiness claim.
 
@@ -10,59 +10,53 @@ Statuses describe the scope implemented and verified so far. Mark a milestone co
 
 ### 1. Module, compatibility, and server entry point — In progress
 
-The independent Go module, pinned Temporal and Go versions, build, local tooling, and CI scaffolding exist. Documentation describes the intended custom factory integration.
+The independent Go module, pinned Temporal and Go versions, local tooling, CI scaffolding, and a custom server entry point exist. The server binary builds and its MongoDB/PostgreSQL configuration parses. The pinned visibility schema installs on an isolated PostgreSQL 16.16 instance; server startup and visibility behavior remain unverified.
 
 Remaining:
 
-- Build a custom Temporal Server entry point that injects the MongoDB factory and provide usable server configuration, including PostgreSQL visibility.
+- Verify the custom Temporal Server entry point and PostgreSQL visibility configuration with an authorized running server.
 - Establish and publish a compatibility matrix for Temporal, Go, MongoDB, and visibility versions, backed by test results.
 - Confirm upgrades across the experimental custom persistence interface and document configuration and deployment.
 
 ### 2. MongoDB connection and schema management — In progress
 
-The factory validates basic configuration and manages MongoDB clients. Schema initialization creates the version `0` marker, namespace metadata and index, and indexes for implemented and in-progress stores, including history, matching, execution records, legacy queues, and Queue V2. The local development setup uses a Podman MongoDB replica set. Several constructors check schema and transaction-capable topology before returning a store.
+The factory validates basic configuration and manages MongoDB clients. Schema initialization upgrades the version `0` scaffold to version `1` after preparing namespace metadata and indexes for history, matching, execution records, replication DLQ, legacy queues, and Queue V2. Upgrade from an existing version `0` database, retry after a failed step, and concurrent initialization are tested. The local development setup uses a Podman MongoDB replica set. Store constructors check schema and transaction-capable topology before returning the transactional stores.
 
 Remaining:
 
-- Complete execution-store schema, index definitions and readiness checks as its operations are implemented.
-- Replace the version `0` scaffold with versioned, repeatable migrations and test upgrades from existing databases. Define downgrade and recovery policy.
+- Test backup/restore and rolling compatibility; version 1 currently requires stopping older writers, and downgrade requires restoring a backup.
 - Validate connection and topology behavior, transaction configuration, credentials, timeouts, failure reporting, and index access patterns under supported deployments.
 - Test MongoDB document and transaction limits for all relevant operations and document supported limits.
 
 ### 3. Shard, namespace, and cluster metadata — In progress
 
-Initial stores are wired into the factory and have focused local MongoDB integration tests. Namespace construction checks schema readiness, a unique name index, its notification counter, and a transaction-capable topology.
+The stores are wired into the factory and have focused local MongoDB integration tests. Temporal v1.33 shard, namespace and cluster metadata suites pass through the factory; Cassandra-specific namespace behavior is excluded. Shard and cluster metadata constructors check the schema marker and topology; namespace construction also checks its unique name index and notification counter.
 
 Remaining:
 
-- Run the applicable Temporal v1.33 persistence suites for each store through the factory and resolve failures.
 - Verify ownership fencing across all dependent writes, concurrent metadata updates, membership expiry, failover, and partial failures.
 - Complete any missing schema readiness checks and document validated behavior.
 
 ### 4. Workflow history — In progress
 
-History node append, deletion and ordered reads, branch metadata, forking, tree lookup, transactional branch deletion and paginated listing are implemented. The local history integration tests and Temporal v1.33 `HistoryV2PersistenceSuite` pass through a **test-only adapter**. Initial history appends through workflow creation have focused success, failure, rollback and retry tests.
+History node append, deletion and ordered reads, branch metadata, forking, tree lookup, transactional branch deletion and paginated listing are implemented. The local history integration tests and Temporal v1.33 `HistoryV2PersistenceSuite` and history-events suite pass through the factory. Initial history appends through workflow creation have focused success, failure, rollback and retry tests.
 
 Remaining:
 
-- Connect history operations to the complete execution store and run the applicable suite through its actual factory constructor.
 - Validate concurrent branch operations, ambiguous outcomes and failure recovery, including the boundary where history is appended before workflow creation commits.
 - Verify history cleanup and document the handling of orphaned history after failed creation.
 
 ### 5. Workflow execution and history tasks — In progress
 
-Initial workflow creation, mutation, execution and current-run reads, and execution and conditional current-run deletion are implemented internally. Mutation checks the current run and workflow condition, and atomically applies mutable-state components, buffered events, tasks, and an optional new run under the shard fence; history appends precede that transaction. Creation checks the current-run mode and shard range and writes the snapshot, current record and initial tasks in a transaction; history appends precede that transaction. Mutable-state components are stored separately. Initial history task insertion, ordered reads and completion methods exist, with fenced insertion.
+Workflow creation, mutation, conflict resolution, snapshot replacement, reads, scanning and deletion are wired through the execution store. History task operations and the separate replication DLQ are included. Shard-fenced transactions apply execution changes, current-run changes, components, tasks and optional new runs together; history appends precede those transactions.
 
-Focused tests cover creation modes, duplicate-run conflicts, competing creates, ownership changes, snapshot components and oversized BSON rejection, history append and rollback, and an injected unknown commit result. Eight selected upstream creation cases, eleven update cases, and four deletion cases pass through a **test-only adapter**. A focused mutation test covers conditional rollback, ownership fencing, and buffered-event ordering and clearing. The complete execution store is not exposed by the factory.
+Temporal v1.33 mutable-state and history-task suites pass through the factory. The upstream scan case is Cassandra-specific and skipped; focused MongoDB tests cover pagination and replication DLQ boundaries. Focused tests also cover conditional rollback, ownership fencing, buffered-event ordering, creation conflicts, oversized components, history append and retry, and an injected unknown commit result when the optional failpoint server is configured.
 
 Remaining:
 
-- Expand mutation verification for concurrent updates, failure and retry outcomes, task rollback, all component types, and history append boundaries; run the full upstream suites through the factory once available.
-- Implement conflict resolution and workflow reset, including the relevant current, reset and new-run combinations and conditions.
-- Implement set and scan operations, including ordering, pagination and conditional behavior, and complete deletion failure and concurrency coverage.
-- Implement the execution store's replication dead-letter queue: put, read, delete, range delete and empty checks. This is separate from the legacy namespace queue's DLQ.
-- Complete the `ExecutionStore` implementation, assemble the existing history and task methods, verify its schema and wire `NewExecutionStore` through the factory.
-- Run all applicable upstream execution, mutable-state, history and history-task suites through the factory. Test conditional failures, duplicate runs, ownership transfer, retries, ambiguous commits, large state and transaction limits.
+- Expand mutation, conflict resolution, deletion and DLQ verification for concurrent operations, ownership transfer, retries, ambiguous commits, and transaction limits.
+- Validate orphaned history handling and recovery across failed execution transactions.
+- Verify failover and representative load before describing execution persistence as production-ready.
 
 ### 6. Matching tasks — Complete for the pinned persistence contract
 
@@ -76,27 +70,28 @@ Legacy system queues and their namespace dead-letter queues, Queue V2, and Nexus
 
 Remaining:
 
-- Complete the execution store's separate replication dead-letter queue under milestone 5.
 - Include these stores in the failover, load and migration validation under milestone 9.
 
 ### 8. Persistence conformance and workflows — In progress
 
-Temporal's shared history suite and selected execution creation, update, and deletion cases pass through test-only adapters. The matching, legacy queue, Queue V2 and Nexus suites pass through the factory. These results validate specific interfaces and do not establish end-to-end server compatibility.
+Temporal's shared history, execution mutable-state, history-task, shard, namespace, cluster metadata, matching, legacy queue, Queue V2 and Nexus suites pass through the factory, with backend-specific cases excluded where applicable. These results validate specific interfaces and do not establish end-to-end server compatibility.
 
 Remaining:
 
-- Run the remaining applicable shard, namespace, cluster metadata and complete execution persistence suites through the factory; track the exact versions and results.
+- Expand failure and concurrency coverage beyond upstream store suites, and track exact versions and results.
 - Once the complete execution store and custom server are ready, test workflow starts and completions, activities, timers, signals, continue-as-new, failures, retries and restart recovery.
 - Exercise namespace replication and both relevant DLQ paths across their intended workflows.
 - Run a Temporal Server only when authorized; current development and store-level tests do not require starting one.
 
-### 9. Operational validation — Not started
+### 9. Operational validation — In progress
+
+An isolated three-node Podman MongoDB 8.0.40 replica set passed a primary stepdown test: an execution mutation succeeded after election, its state remained readable, and a stale shard range was rejected. A quiescent logical backup and restore preserved a schema marker, an execution record and its index. One repeat of the three-node test exhausted the 2 GiB Podman machine and stopped the development MongoDB container; it was restarted and the full integration suite passed afterward. The failover script now checks for additional Podman memory before starting containers. A local mutation microbenchmark measured approximately 3.42 ms per operation with one writer on an Apple M4. A four-writer synthetic comparison achieved about 282 operations/second with a shared shard versus 872 operations/second across separate shards; these are not representative workload or capacity results. These checks do not validate all failure modes or workloads.
 
 Remaining:
 
-- Test MongoDB primary failover, interrupted and ambiguous commits, network interruption, retries, ownership transfer and recovery under load.
+- Expand primary failover testing to interrupted and ambiguous commits, network interruption, retries, ownership transfer and recovery under load.
 - Measure throughput, latency, transaction contention, index performance, document sizes and growth under representative workloads.
-- Test backup, restore, schema migrations and rolling compatibility; document recovery procedures and operational limits.
+- Expand backup and restore testing to live workloads and complete migration and rolling-compatibility validation; document recovery procedures and operational limits.
 - Publish reproducible compatibility results before describing a release as production-ready.
 
 ### 10. MongoDB visibility — Not started
@@ -111,17 +106,17 @@ Remaining:
 
 ## Recommended remaining sequence
 
-1. Expand execution-store mutation and conditional-update verification against Temporal's contracts.
-2. Implement conflict resolution, reset, set, scanning and the execution replication DLQ.
-3. Assemble and expose the execution store, add schema readiness, and run the full applicable execution and history persistence suites through the factory.
-4. Complete conformance and failure coverage for shard, namespace and cluster metadata, and finish versioned schema migrations.
-5. Build the custom Temporal Server entry point and configuration with PostgreSQL visibility.
-6. When authorized to run Temporal Server, perform end-to-end workflow and replication tests.
-7. Complete failover, load, backup/restore and rolling-upgrade validation; publish the compatibility matrix and operational guidance.
-8. Design and implement MongoDB visibility if it is required for the intended release.
+1. Expand concurrency, failure, migration and recovery coverage across the factory stores.
+2. Complete failover, load, backup/restore and rolling-upgrade validation; publish reproducible compatibility results and operational guidance.
+3. When authorized to run Temporal Server, verify the custom entry point, PostgreSQL visibility, end-to-end workflows and replication.
+4. Design and implement MongoDB visibility if it is required for the intended release.
 
 ## Engineering principles
 
 Preserve Temporal's conditional update and error semantics. Validate transaction isolation and fencing under failover. Store protobuf data and encoding information consistently with upstream contracts. Review MongoDB document limits and index access patterns. Keep schema upgrades versioned and test old and new binaries together where rolling upgrades are supported.
 
 Reuse applicable upstream persistence test suites and retain license notices for copied material. Maintain CI against the pinned server version and track changes to the experimental interfaces. Treat release and database migration compatibility as explicit deliverables.
+
+## Recorded local test environment
+
+On 2026-12-28, store-level suites were run with Temporal Server module v1.33.0, Go 1.27.5, MongoDB 8.0.40 and a single-node Podman replica set. The custom server binary and local configuration build and parse. The pinned PostgreSQL visibility schema was installed on an isolated PostgreSQL 16.16 container; neither a Temporal Server nor server visibility workflows were run. This is a development test record, not a supported-version matrix or production-readiness claim.

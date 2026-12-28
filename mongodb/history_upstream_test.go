@@ -14,6 +14,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	persistencespb "go.temporal.io/server/api/persistence/v1"
+	"go.temporal.io/server/common/config"
 	"go.temporal.io/server/common/log"
 	"go.temporal.io/server/common/persistence"
 	persistencetests "go.temporal.io/server/common/persistence/persistence-tests"
@@ -82,8 +83,11 @@ func TestUpstreamHistorySuite(t *testing.T) {
 	defer func() { require.NoError(t, db.Drop(context.Background())) }()
 	require.NoError(t, InitializeSchema(ctx, db))
 	serializer := serialization.NewSerializer()
-	history := &historyRecords{nodes: db.Collection("history_nodes"), branches: db.Collection("history_branches"), branchUtil: persistence.NewHistoryBranchUtil(serializer)}
-	manager := persistence.NewExecutionManager(&historyTestStore{history: history}, serializer, nil, log.NewTestLogger(), func() int { return 4 * 1024 * 1024 }, func() bool { return false })
+	factory := (&Factory{}).NewFactory(config.CustomDatastoreConfig{Name: "mongodb", IndexName: "test", Options: map[string]any{"uri": uri, "database": db.Name()}}, nil, "test", nil, nil, serializer)
+	defer factory.Close()
+	store, err := factory.NewExecutionStore()
+	require.NoError(t, err)
+	manager := persistence.NewExecutionManager(store, serializer, nil, log.NewTestLogger(), func() int { return 4 * 1024 * 1024 }, func() bool { return false })
 	base := &persistencetests.TestBase{ExecutionManager: manager, ShardInfo: &persistencespb.ShardInfo{ShardId: 10}}
 	suite.Run(t, &historyUpstreamSuite{HistoryV2PersistenceSuite: &persistencetests.HistoryV2PersistenceSuite{TestBase: base}})
 }

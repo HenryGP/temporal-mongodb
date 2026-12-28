@@ -80,3 +80,38 @@ func TestWorkflowMutationAtomicity(t *testing.T) {
 	require.Empty(t, got.State.BufferedEvents)
 	require.Empty(t, got.State.SignalRequestedIDs)
 }
+
+func TestConcurrentWorkflowMutations(t *testing.T) {
+	_, store := executionSuiteStores(t)
+	s := store.(*executionStore)
+	ctx := t.Context()
+	_, err := s.shards.InsertOne(ctx, shardDocument{ID: 99, RangeID: 10})
+	require.NoError(t, err)
+	state := &persistencespb.WorkflowExecutionState{RunId: "run", State: enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING}
+	stateBlob, err := serialization.NewSerializer().WorkflowExecutionStateToBlob(state)
+	require.NoError(t, err)
+	info := persistence.NewDataBlob([]byte("info"), "Proto3")
+	_, err = s.CreateWorkflowExecution(ctx, &persistence.InternalCreateWorkflowExecutionRequest{ShardID: 99, RangeID: 10, NewWorkflowSnapshot: persistence.InternalWorkflowSnapshot{NamespaceID: "ns", WorkflowID: "wf", RunID: "run", ExecutionState: state, ExecutionStateBlob: stateBlob, ExecutionInfoBlob: info, NextEventID: 3}})
+	require.NoError(t, err)
+	results := make(chan error, 2)
+	for _, id := range []int64{1, 2} {
+		go func() {
+			results <- s.UpdateWorkflowExecution(ctx, &persistence.InternalUpdateWorkflowExecutionRequest{ShardID: 99, RangeID: 10, Mode: persistence.UpdateWorkflowModeUpdateCurrent, UpdateWorkflowMutation: persistence.InternalWorkflowMutation{NamespaceID: "ns", WorkflowID: "wf", RunID: "run", ExecutionState: state, ExecutionStateBlob: stateBlob, ExecutionInfoBlob: info, Condition: 3, NextEventID: 4, Tasks: map[tasks.Category][]persistence.InternalHistoryTask{tasks.CategoryTransfer: {{Key: tasks.NewImmediateKey(id), Blob: info}}}}})
+		}()
+	}
+	successes, conflicts := 0, 0
+	for range 2 {
+		err := <-results
+		if err == nil {
+			successes++
+		} else {
+			require.ErrorAs(t, err, new(*persistence.WorkflowConditionFailedError))
+			conflicts++
+		}
+	}
+	require.Equal(t, 1, successes)
+	require.Equal(t, 1, conflicts)
+	count, err := s.tasks.CountDocuments(ctx, bson.D{{Key: "_id.shard_id", Value: 99}})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+}

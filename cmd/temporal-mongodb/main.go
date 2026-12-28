@@ -51,6 +51,6 @@ func run() error {
 	if err := mongodb.InitializeSchema(ctx, client.Database(*database)); err != nil {
 		return err
 	}
-	fmt.Println("MongoDB schema marker initialized (version 0)")
+	fmt.Println("MongoDB schema initialized (version 1)")
 	return nil
 }

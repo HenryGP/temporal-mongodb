@@ -12,7 +12,6 @@ import (
 	"go.temporal.io/server/common/persistence"
 )
 
-//nolint:unused // The execution store is not yet exposed by the factory.
 func (s *executionRecords) DeleteWorkflowExecution(ctx context.Context, req *persistence.DeleteWorkflowExecutionRequest) error {
 	if req == nil {
 		return serviceerror.NewInvalidArgument("workflow execution request is required")
@@ -37,7 +36,6 @@ func (s *executionRecords) DeleteWorkflowExecution(ctx context.Context, req *per
 	return nil
 }
 
-//nolint:unused // The execution store is not yet exposed by the factory.
 func (s *executionRecords) DeleteCurrentWorkflowExecution(ctx context.Context, req *persistence.DeleteCurrentWorkflowExecutionRequest) error {
 	if req == nil {
 		return serviceerror.NewInvalidArgument("current execution request is required")

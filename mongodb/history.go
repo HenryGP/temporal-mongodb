@@ -17,7 +17,7 @@ import (
 	"go.temporal.io/server/common/primitives"
 )
 
-// historyRecords holds the history operations being developed for the execution store.
+// historyRecords implements history operations for the execution store.
 type historyRecords struct {
 	nodes      *mongo.Collection
 	branches   *mongo.Collection

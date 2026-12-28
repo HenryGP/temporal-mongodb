@@ -39,12 +39,13 @@ func (b *storedBlob) blob() *commonpb.DataBlob {
 
 //nolint:unused // Used by the execution read path while the store is incomplete.
 type executionDocument struct {
-	ID              executionKey `bson:"_id"`
-	Info            *storedBlob  `bson:"info"`
-	State           *storedBlob  `bson:"state"`
-	Checksum        *storedBlob  `bson:"checksum"`
-	NextEventID     int64        `bson:"next_event_id"`
-	DBRecordVersion int64        `bson:"db_record_version"`
+	ID                    executionKey `bson:"_id"`
+	Info                  *storedBlob  `bson:"info"`
+	State                 *storedBlob  `bson:"state"`
+	Checksum              *storedBlob  `bson:"checksum"`
+	NextEventID           int64        `bson:"next_event_id"`
+	DBRecordVersion       int64        `bson:"db_record_version"`
+	BufferedEventSequence int64        `bson:"buffered_event_sequence"`
 }
 
 //nolint:unused // Used by the execution read path while the store is incomplete.

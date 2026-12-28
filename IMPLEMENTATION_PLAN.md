@@ -51,13 +51,13 @@ Remaining:
 
 ### 5. Workflow execution and history tasks — In progress
 
-Initial workflow creation, execution and current-run reads, and execution and conditional current-run deletion are implemented internally. Creation checks the current-run mode and shard range and writes the snapshot, current record and initial tasks in a transaction; history appends precede that transaction. Mutable-state components are stored separately. Initial history task insertion, ordered reads and completion methods exist, with fenced insertion.
+Initial workflow creation, mutation, execution and current-run reads, and execution and conditional current-run deletion are implemented internally. Mutation checks the current run and workflow condition, and atomically applies mutable-state components, buffered events, tasks, and an optional new run under the shard fence; history appends precede that transaction. Creation checks the current-run mode and shard range and writes the snapshot, current record and initial tasks in a transaction; history appends precede that transaction. Mutable-state components are stored separately. Initial history task insertion, ordered reads and completion methods exist, with fenced insertion.
 
-Focused tests cover creation modes, duplicate-run conflicts, competing creates, ownership changes, snapshot components and oversized BSON rejection, history append and rollback, and an injected unknown commit result. Eight selected upstream creation cases and four deletion cases pass through a **test-only adapter**. The complete execution store is not exposed by the factory.
+Focused tests cover creation modes, duplicate-run conflicts, competing creates, ownership changes, snapshot components and oversized BSON rejection, history append and rollback, and an injected unknown commit result. Eight selected upstream creation cases, eleven update cases, and four deletion cases pass through a **test-only adapter**. A focused mutation test covers conditional rollback, ownership fencing, and buffered-event ordering and clearing. The complete execution store is not exposed by the factory.
 
 Remaining:
 
-- Implement workflow mutation and conditional updates, including mutable-state component changes, buffered events, history tasks, current-run changes, and optional new runs in the required transaction boundaries.
+- Expand mutation verification for concurrent updates, failure and retry outcomes, task rollback, all component types, and history append boundaries; run the full upstream suites through the factory once available.
 - Implement conflict resolution and workflow reset, including the relevant current, reset and new-run combinations and conditions.
 - Implement set and scan operations, including ordering, pagination and conditional behavior, and complete deletion failure and concurrency coverage.
 - Implement the execution store's replication dead-letter queue: put, read, delete, range delete and empty checks. This is separate from the legacy namespace queue's DLQ.
@@ -81,7 +81,7 @@ Remaining:
 
 ### 8. Persistence conformance and workflows — In progress
 
-Temporal's shared history suite and selected execution creation/deletion cases pass through test-only adapters. The matching, legacy queue, Queue V2 and Nexus suites pass through the factory. These results validate specific interfaces and do not establish end-to-end server compatibility.
+Temporal's shared history suite and selected execution creation, update, and deletion cases pass through test-only adapters. The matching, legacy queue, Queue V2 and Nexus suites pass through the factory. These results validate specific interfaces and do not establish end-to-end server compatibility.
 
 Remaining:
 
@@ -111,7 +111,7 @@ Remaining:
 
 ## Recommended remaining sequence
 
-1. Complete execution-store mutations and conditional updates; verify them against Temporal's contracts.
+1. Expand execution-store mutation and conditional-update verification against Temporal's contracts.
 2. Implement conflict resolution, reset, set, scanning and the execution replication DLQ.
 3. Assemble and expose the execution store, add schema readiness, and run the full applicable execution and history persistence suites through the factory.
 4. Complete conformance and failure coverage for shard, namespace and cluster metadata, and finish versioned schema migrations.

@@ -26,6 +26,10 @@ func (s *creationTestStore) CreateWorkflowExecution(ctx context.Context, req *pe
 	return s.records.CreateWorkflowExecution(ctx, req)
 }
 
+func (s *creationTestStore) UpdateWorkflowExecution(ctx context.Context, req *persistence.InternalUpdateWorkflowExecutionRequest) error {
+	return s.records.UpdateWorkflowExecution(ctx, req)
+}
+
 func (s *creationTestStore) GetWorkflowExecution(ctx context.Context, req *persistence.GetWorkflowExecutionRequest) (*persistence.InternalGetWorkflowExecutionResponse, error) {
 	return s.records.GetWorkflowExecution(ctx, req)
 }
@@ -71,6 +75,17 @@ func TestUpstreamWorkflowCreation(t *testing.T) {
 		{"reuse conflict", base.TestCreate_Reuse_CurrentConflict},
 		{"zombie", base.TestCreate_Zombie},
 		{"duplicate run conflict", base.TestCreate_Conflict},
+		{"update current", base.TestUpdate_NotZombie},
+		{"update current CHASM", base.TestUpdate_NotZombie_CHASM},
+		{"update current conflict", base.TestUpdate_NotZombie_CurrentConflict},
+		{"update condition conflict", base.TestUpdate_NotZombie_Conflict},
+		{"update with new", base.TestUpdate_NotZombie_WithNew},
+		{"update zombie", base.TestUpdate_Zombie},
+		{"update zombie current conflict", base.TestUpdate_Zombie_CurrentConflict},
+		{"update zombie condition conflict", base.TestUpdate_Zombie_Conflict},
+		{"update zombie with new", base.TestUpdate_Zombie_WithNew},
+		{"update closed current", base.TestUpdate_ClosedWorkflow_IsCurrent},
+		{"update closed noncurrent", base.TestUpdate_ClosedWorkflow_IsNonCurrent},
 		{"delete existing", base.TestDelete_Exists},
 		{"delete missing", base.TestDelete_NotExists},
 		{"delete current", base.TestDeleteCurrent_IsCurrent},

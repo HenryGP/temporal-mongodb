@@ -211,3 +211,81 @@ func TestCreateWorkflowHistoryAppends(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateWorkflowConditions(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_create_conditions_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	shards := db.Collection("shards")
+	_, err = shards.InsertOne(ctx, shardDocument{ID: 1, RangeID: 10})
+	require.NoError(t, err)
+	store := &executionRecords{current: db.Collection("current_executions"), executions: db.Collection("workflow_executions"), components: db.Collection("execution_components"), historyTasks: &historyTaskRecords{shards: shards, tasks: db.Collection("history_tasks")}}
+	blob := persistence.NewDataBlob([]byte("info"), "Proto3")
+	for _, tc := range []struct {
+		name            string
+		mode            persistence.CreateWorkflowMode
+		current         bool
+		completed       bool
+		previous        string
+		previousVersion int64
+		runID           string
+		wantConflict    bool
+	}{
+		{name: "update current missing", mode: persistence.CreateWorkflowModeUpdateCurrent, runID: "new", wantConflict: true},
+		{name: "update wrong run", mode: persistence.CreateWorkflowModeUpdateCurrent, current: true, completed: true, previous: "wrong", previousVersion: 5, runID: "new", wantConflict: true},
+		{name: "update wrong version", mode: persistence.CreateWorkflowModeUpdateCurrent, current: true, completed: true, previous: "old", previousVersion: 4, runID: "new", wantConflict: true},
+		{name: "update running", mode: persistence.CreateWorkflowModeUpdateCurrent, current: true, previous: "old", previousVersion: 5, runID: "new", wantConflict: true},
+		{name: "update completed", mode: persistence.CreateWorkflowModeUpdateCurrent, current: true, completed: true, previous: "old", previousVersion: 5, runID: "new"},
+		{name: "brand new conflicting run", mode: persistence.CreateWorkflowModeBrandNew, current: true, previous: "wrong", runID: "new", wantConflict: true},
+		{name: "bypass current matching run", mode: persistence.CreateWorkflowModeBypassCurrent, current: true, runID: "old", wantConflict: true},
+		{name: "bypass without current", mode: persistence.CreateWorkflowModeBypassCurrent, runID: "new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := tc.name
+			if tc.current {
+				state := enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING
+				if tc.completed {
+					state = enumsspb.WORKFLOW_EXECUTION_STATE_COMPLETED
+				}
+				oldState := &persistencespb.WorkflowExecutionState{RunId: "old", FirstExecutionRunId: "first", CreateRequestId: "request", State: state}
+				stateBlob, err := serialization.NewSerializer().WorkflowExecutionStateToBlob(oldState)
+				require.NoError(t, err)
+				_, err = store.current.InsertOne(ctx, currentExecutionDocument{ID: currentExecutionKey{ShardID: 1, NamespaceID: "ns", WorkflowID: workflow}, RunID: "old", State: state, LastWriteVersion: 5, StateBlob: toStoredBlob(stateBlob)})
+				require.NoError(t, err)
+			}
+			newState := &persistencespb.WorkflowExecutionState{RunId: tc.runID, State: enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING}
+			stateBlob, err := serialization.NewSerializer().WorkflowExecutionStateToBlob(newState)
+			require.NoError(t, err)
+			req := &persistence.InternalCreateWorkflowExecutionRequest{ShardID: 1, RangeID: 10, Mode: tc.mode, PreviousRunID: tc.previous, PreviousLastWriteVersion: tc.previousVersion, NewWorkflowSnapshot: persistence.InternalWorkflowSnapshot{NamespaceID: "ns", WorkflowID: workflow, RunID: tc.runID, ExecutionState: newState, ExecutionStateBlob: stateBlob, ExecutionInfoBlob: blob}}
+			_, err = store.CreateWorkflowExecution(ctx, req)
+			if tc.wantConflict {
+				var conflict *persistence.CurrentWorkflowConditionFailedError
+				require.ErrorAs(t, err, &conflict)
+				if tc.current {
+					require.Equal(t, "old", conflict.RunID)
+					require.Equal(t, "first", conflict.FirstExecutionRunID)
+					require.EqualValues(t, 5, conflict.LastWriteVersion)
+				}
+				count, err := store.executions.CountDocuments(ctx, bson.D{{Key: "_id.workflow_id", Value: workflow}})
+				require.NoError(t, err)
+				require.Zero(t, count)
+				return
+			}
+			require.NoError(t, err)
+			current, err := store.GetCurrentExecution(ctx, &persistence.GetCurrentExecutionRequest{ShardID: 1, NamespaceID: "ns", WorkflowID: workflow})
+			if tc.mode == persistence.CreateWorkflowModeBypassCurrent {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.runID, current.RunID)
+			}
+		})
+	}
+}

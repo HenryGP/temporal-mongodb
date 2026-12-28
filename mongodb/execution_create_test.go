@@ -5,10 +5,14 @@ package mongodb
 import (
 	"context"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/event"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.temporal.io/api/serviceerror"
@@ -279,6 +283,13 @@ func TestCreateWorkflowConditions(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+			if tc.mode == persistence.CreateWorkflowModeBypassCurrent {
+				_, duplicateErr := store.CreateWorkflowExecution(ctx, req)
+				require.ErrorAs(t, duplicateErr, new(*persistence.ConditionFailedError))
+				count, err := store.executions.CountDocuments(ctx, bson.D{{Key: "_id.workflow_id", Value: workflow}})
+				require.NoError(t, err)
+				require.EqualValues(t, 1, count)
+			}
 			current, err := store.GetCurrentExecution(ctx, &persistence.GetCurrentExecutionRequest{ShardID: 1, NamespaceID: "ns", WorkflowID: workflow})
 			if tc.mode == persistence.CreateWorkflowModeBypassCurrent {
 				require.Error(t, err)
@@ -287,5 +298,104 @@ func TestCreateWorkflowConditions(t *testing.T) {
 				require.Equal(t, tc.runID, current.RunID)
 			}
 		})
+	}
+}
+
+func TestCreateWorkflowShardTransfer(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_create_transfer_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	_, err = db.Collection("shards").InsertOne(ctx, shardDocument{ID: 1, RangeID: 10})
+	require.NoError(t, err)
+	reached := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	monitor := &event.CommandMonitor{Started: func(ctx context.Context, e *event.CommandStartedEvent) {
+		if e.DatabaseName == db.Name() && e.CommandName == "update" && e.Command.Lookup("update").StringValue() == "shards" {
+			once.Do(func() {
+				close(reached)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			})
+		}
+	}}
+	guardedClient, err := mongo.Connect(options.Client().ApplyURI(uri).SetMonitor(monitor))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, guardedClient.Disconnect(context.Background())) })
+	guardedDB := guardedClient.Database(db.Name())
+	store := &executionRecords{current: guardedDB.Collection("current_executions"), executions: guardedDB.Collection("workflow_executions"), components: guardedDB.Collection("execution_components"), historyTasks: &historyTaskRecords{shards: guardedDB.Collection("shards"), tasks: guardedDB.Collection("history_tasks")}}
+	state := &persistencespb.WorkflowExecutionState{RunId: "run", State: enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING}
+	blob, err := serialization.NewSerializer().WorkflowExecutionStateToBlob(state)
+	require.NoError(t, err)
+	req := &persistence.InternalCreateWorkflowExecutionRequest{ShardID: 1, RangeID: 10, NewWorkflowSnapshot: persistence.InternalWorkflowSnapshot{NamespaceID: "ns", WorkflowID: "wf", RunID: "run", ExecutionState: state, ExecutionStateBlob: blob, ExecutionInfoBlob: persistence.NewDataBlob([]byte("info"), "Proto3")}}
+	result := make(chan error, 1)
+	go func() { _, err := store.CreateWorkflowExecution(ctx, req); result <- err }()
+	select {
+	case <-reached:
+	case err := <-result:
+		t.Fatalf("creation failed before shard check: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	_, err = db.Collection("shards").UpdateOne(ctx, bson.D{{Key: "_id", Value: int32(1)}}, bson.D{{Key: "$set", Value: bson.D{{Key: "range_id", Value: int64(11)}}}})
+	require.NoError(t, err)
+	close(release)
+	require.ErrorAs(t, <-result, new(*persistence.ShardOwnershipLostError))
+	for _, name := range []string{"current_executions", "workflow_executions", "execution_components", "history_tasks"} {
+		count, err := db.Collection(name).CountDocuments(ctx, bson.D{})
+		require.NoError(t, err)
+		require.Zero(t, count)
+	}
+}
+
+func TestCreateWorkflowUnknownCommitResult(t *testing.T) {
+	uri := os.Getenv("MONGODB_FAILPOINT_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_FAILPOINT_TEST_URI is not set; requires an isolated mongod with test commands enabled")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var commits atomic.Int32
+	monitor := &event.CommandMonitor{Started: func(_ context.Context, e *event.CommandStartedEvent) {
+		if e.CommandName == "commitTransaction" {
+			commits.Add(1)
+		}
+	}}
+	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetMonitor(monitor))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_create_commit_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	_, err = db.Collection("shards").InsertOne(ctx, shardDocument{ID: 1, RangeID: 10})
+	require.NoError(t, err)
+	store := &executionRecords{current: db.Collection("current_executions"), executions: db.Collection("workflow_executions"), components: db.Collection("execution_components"), historyTasks: &historyTaskRecords{shards: db.Collection("shards"), tasks: db.Collection("history_tasks")}}
+	state := &persistencespb.WorkflowExecutionState{RunId: "run", State: enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING}
+	blob, err := serialization.NewSerializer().WorkflowExecutionStateToBlob(state)
+	require.NoError(t, err)
+	info := persistence.NewDataBlob([]byte("info"), "Proto3")
+	req := &persistence.InternalCreateWorkflowExecutionRequest{ShardID: 1, RangeID: 10, NewWorkflowSnapshot: persistence.InternalWorkflowSnapshot{NamespaceID: "ns", WorkflowID: "wf", RunID: "run", ExecutionState: state, ExecutionStateBlob: blob, ExecutionInfoBlob: info, Tasks: map[tasks.Category][]persistence.InternalHistoryTask{tasks.CategoryTransfer: {{Key: tasks.NewImmediateKey(5), Blob: info}}}}}
+	admin := client.Database("admin")
+	err = admin.RunCommand(ctx, bson.D{{Key: "configureFailPoint", Value: "failCommand"}, {Key: "mode", Value: bson.D{{Key: "times", Value: 1}}}, {Key: "data", Value: bson.D{{Key: "failCommands", Value: bson.A{"commitTransaction"}}, {Key: "errorCode", Value: 91}, {Key: "errorLabels", Value: bson.A{"UnknownTransactionCommitResult"}}}}}).Err()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, admin.RunCommand(context.Background(), bson.D{{Key: "configureFailPoint", Value: "failCommand"}, {Key: "mode", Value: "off"}}).Err())
+	})
+	_, err = store.CreateWorkflowExecution(ctx, req)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, commits.Load(), int32(2))
+	for _, name := range []string{"current_executions", "workflow_executions", "history_tasks"} {
+		count, err := db.Collection(name).CountDocuments(ctx, bson.D{})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, count)
 	}
 }

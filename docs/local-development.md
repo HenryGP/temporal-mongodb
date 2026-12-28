@@ -219,7 +219,51 @@ The custom server binary and `config/development-mongodb.yaml` use MongoDB for c
 GOWORK=off mise exec -- go build -o /tmp/temporal-mongodb-server ./cmd/temporal-server
 ```
 
-Use the built binary with `-config-file config/development-mongodb.yaml`. The isolated local server script below has verified workflow execution and visibility queries using only MongoDB, plus recovery after restart. The separate replication script exercises MongoDB visibility on both clusters.
+### Deploy the custom server locally
+
+This starts the custom Temporal Server process with MongoDB for both core persistence and visibility. Use a disposable database name for testing; schema initialization and server startup write to that database. The commands below use the Podman development replica set and do not require a separate PostgreSQL or Elasticsearch service.
+
+In the first terminal, start MongoDB and configure the database. The named Podman volume persists after the containers stop:
+
+```sh
+make podman-up
+export MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true'
+export MONGODB_DATABASE='temporal_plugin_test'
+```
+
+Initialize the plugin schema in that database, then build the custom server binary:
+
+```sh
+GOWORK=off mise exec -- go run ./cmd/temporal-mongodb schema-init -database "$MONGODB_DATABASE"
+GOWORK=off mise exec -- go build -o /tmp/temporal-mongodb-server ./cmd/temporal-server
+```
+
+Start the server from the repository root. Keep this terminal open while testing:
+
+```sh
+/tmp/temporal-mongodb-server -config-file config/development-mongodb.yaml
+```
+
+The configuration template reads the same `MONGODB_URI` and `MONGODB_DATABASE` environment variables. The default service set starts frontend, history, matching, and worker services; the frontend gRPC endpoint is `127.0.0.1:7233`. The server process must be the custom binary because the standard Temporal Server binary does not load this plugin from YAML.
+
+In a second terminal, repeat the MongoDB environment exports and run a workflow/visibility smoke test against the server:
+
+```sh
+export MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true'
+export MONGODB_DATABASE='temporal_plugin_test'
+TEMPORAL_TEST_ADDRESS=127.0.0.1:7233 GOWORK=off mise exec -- \
+  go test -tags server_integration -run '^TestServerWorkflowAndVisibility$' -count=1 -v ./integration
+```
+
+Stop the server with Ctrl-C. The database remains in the Podman volume so the same setup can be used to test restart recovery. Stop the local MongoDB containers with `make podman-down` when finished; this keeps the named database volume. The sample binds service and metrics endpoints to localhost and disables MongoDB authentication and TLS, so it is for local testing only. Follow the [deployment and security guidance](operations.md) for any non-local deployment.
+
+For an automated isolated run that creates and removes its own database, starts the server, checks workflow and visibility behavior, restarts it, and checks recovery, use:
+
+```sh
+scripts/test-temporal-integration.sh
+```
+
+That script requires the development Podman MongoDB replica set and the sample's localhost ports to be unused. It does not alter the `temporal_plugin_test` database. The separate replication script exercises MongoDB visibility on both clusters.
 
 Run all store-level upstream suites and focused checks against the replica set with:
 

@@ -85,23 +85,30 @@ Remaining:
 
 ### 9. Operational validation — In progress
 
-Two isolated three-node Podman MongoDB 8.0.40 runs passed primary stepdown while 12 workers issued 50 conditional visibility upserts each; all final versions were readable after election. A failCommand-injected visibility write-concern error was followed by idempotent replay and a single-record check. During the active visibility load, the execution store received an injected `UnknownTransactionCommitResult`; the primary was stepped down with commit retry in flight, and the transaction completed with at least two commit attempts. Both runs also confirmed a workflow mutation and stale shard-range fencing after primary change. A quiescent logical backup and restore preserved a schema marker, an execution record and its index. The Podman machine was reconfigured to 4 GiB after an earlier 2 GiB memory limit interrupted a three-node test; the failover script checks configured machine memory before starting containers. A local mutation microbenchmark measured approximately 3.42 ms per operation with one writer on an Apple M4. A four-writer synthetic comparison achieved about 282 operations/second with a shared shard versus 872 operations/second across separate shards; these are not representative workload or capacity results. Repeated elections, network partitions, ownership transfer, and sustained workload recovery remain unverified.
+Two isolated three-node Podman MongoDB 8.0.40 runs passed primary stepdown while 12 workers issued 50 conditional visibility upserts each; all final versions were readable after election. A failCommand-injected visibility write-concern error was followed by idempotent replay and a single-record check. During the active visibility load, the execution store received an injected `UnknownTransactionCommitResult`; the primary was stepped down with commit retry in flight, and the transaction completed with at least two commit attempts. Both runs also confirmed a workflow mutation and stale shard-range fencing after primary change. A live-write logical backup/restore smoke preserved the schema marker, execution record and index, 50,000 seed records, and checksums for 800 records written while `mongodump` ran. This validates structural consistency of captured insert-only records, not a point-in-time recovery guarantee. The Podman machine was reconfigured to 4 GiB after an earlier 2 GiB memory limit interrupted a three-node test; the failover script checks configured machine memory before starting containers. A local mutation microbenchmark measured approximately 3.42 ms per operation with one writer on an Apple M4. A four-writer synthetic comparison achieved about 282 operations/second with a shared shard versus 872 operations/second across separate shards; these are not representative workload or capacity results. Visibility measurements on a 10,000-document fixture found that ordered listing examined 10,000 keys/documents, exact custom keyword lookup examined 100 for 100 matches, and case-insensitive text regex examined all 10,000 for 100 matches. Adding 1,000 records increased reported collection data from 4.15 MB to 4.51 MB and index storage from 2.53 MB to 3.87 MB. Visibility list/count measured 1.06/0.90 ms per operation on the same local setup. These are small synthetic observations, not production capacity results. Repeated elections, network partitions, node restart/recovery under sustained load, ownership transfer, and rolling compatibility remain unverified.
 
 Remaining:
 
-- Expand primary failover testing to repeated elections, network partitions, ownership transfer and sustained workload recovery.
-- Measure throughput, latency, transaction contention, index performance, document sizes and growth under representative workloads.
-- Expand backup and restore testing to live workloads and complete migration and rolling-compatibility validation; document recovery procedures and operational limits.
+- Expand primary failover testing to repeated elections, network partitions, node restart/recovery under sustained load, ownership transfer and broader transaction contention.
+- Expand throughput, latency, transaction contention, index performance, document sizes and growth measurements to representative production-shaped workloads.
+- Complete migration and rolling-compatibility validation; version 1 currently requires stopping older writers, and downgrade requires restoring a consistent backup. Document recovery procedures and operational limits.
 - Publish reproducible compatibility results before describing a release as production-ready.
 
 ### 10. MongoDB visibility — In progress
 
 MongoDB visibility is implemented and wired through Temporal's `VisibilityStoreFactory` in the custom server. Visibility records, typed search attributes, filtering, listing, keyset pagination, counts, grouping, admin list/count, and CHASM list/count operations use a MongoDB collection. Schema initialization creates the unique execution, ordered listing, and wildcard search-attribute indexes. Repeated Podman integration tests cover keyword and keyword-list operators, analyzed text matching, datetime, numeric and boolean comparisons, custom and mapped attributes, null checks, system fields, pagination during concurrent inserts, concurrent version-conditional upserts, grouped counts, admin queries, and CHASM queries. PostgreSQL visibility remains only in the earlier recorded test run; the current local configuration and scripts use MongoDB for all persistence.
 
+Verified operational measurements:
+
+- On a 10,000-document MongoDB 8.0.40 fixture, the default ordered namespace listing used `visibility_execution_order` and examined 10,000 keys/documents. Exact `Keyword01` equality used the wildcard index and examined 100 keys/documents for 100 returned rows. Case-insensitive `Text01` regex examined all 10,000 rows to return 100 matches; the wildcard index did not make this analyzed text pattern selective.
+- Inserting 1,000 visibility records with custom search attributes increased reported collection data from 4.15 MB to 4.51 MB and total index storage from 2.53 MB to 3.87 MB.
+- The 10,000-record list/count microbenchmark measured about 1.06/0.90 ms per operation. These local fixture results are not representative capacity measurements.
+- Failover with concurrent visibility conditional updates and an ambiguous execution transaction commit is covered in milestone 9.
+
 Remaining:
 
-- Measure visibility query plans, index growth, and throughput with representative data sizes.
-- Validate visibility behavior during failover, rolling upgrades, and concurrent writes before declaring it production-ready.
+- Expand measurements to production-shaped data and query mixes, and evaluate the full-namespace text regex scan cost.
+- Validate visibility during node restart/recovery under sustained load and rolling upgrades before declaring it production-ready. Rolling compatibility remains unverified; stop version-0 writers before upgrading to schema version 1.
 
 ## Recommended remaining sequence
 

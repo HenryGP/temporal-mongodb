@@ -212,11 +212,22 @@ The isolated primary failover check uses three temporary Podman MongoDB containe
 scripts/test-podman-failover.sh
 ```
 
-A quiescent logical backup/restore smoke test creates two uniquely named temporary databases and removes them and its archive afterward. It verifies a schema marker, an execution record, and an index; it does not prove a consistent backup during concurrent writes:
+A live-write logical backup/restore smoke test creates two uniquely named temporary databases and a temporary archive, then runs `mongodump` while an insert-only writer is active. It waits for the writer to finish before restoring to the target, then checks the schema marker, execution record, index, 50,000 seed records, and checksums for every live-write record captured in the dump. This verifies that restored records are structurally consistent during concurrent inserts. `mongodump` against a live replica set without a coordinated snapshot does not guarantee a point-in-time-consistent backup across collections; use a supported snapshot/PITR procedure for recovery guarantees:
 
 ```sh
 scripts/test-podman-backup.sh
 ```
+
+Visibility query plans, collection/index growth, and a 10,000-record list/count microbenchmark can be reproduced with:
+
+```sh
+MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
+  GOWORK=off mise exec -- go test -tags integration -run '^TestMongoVisibilityOperationalStats$' -count=1 -v ./mongodb
+MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
+  GOWORK=off mise exec -- go test -tags integration -run '^$' -bench '^BenchmarkMongoVisibilityQueries$' -benchtime=3s -count=1 ./mongodb
+```
+
+The recorded run used MongoDB 8.0.40 on an Apple M4. The ordered namespace listing examined 10,000 keys and documents. Equality on `Keyword01` used the wildcard index and examined 100 keys/documents for 100 matches. Case-insensitive `Text01` regex used the unique namespace/run index to visit all 10,000 records and filter to 100 matches. On this fixture, 1,000 additional visibility records grew collection data from 4.15 MB to 4.51 MB and reported index storage from 2.53 MB to 3.87 MB; MongoDB allocation and index page behavior make this a local observation, not a per-record storage estimate. List measured about 1.06 ms/op (378 KB/op); count about 0.90 ms/op (38 KB/op). This synthetic 10,000-record sample is not a production workload or capacity estimate.
 
 A single-writer mutation microbenchmark can be reproduced with:
 

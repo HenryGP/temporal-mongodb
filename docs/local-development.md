@@ -134,7 +134,38 @@ export MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnect
 make test-integration
 ```
 
-The command requires `MONGODB_TEST_URI`, disables Go's test result cache, and displays individual test results. The integration tests create and remove uniquely named temporary databases on the MongoDB server specified by that URI. Use a development server with permissions to create and drop those test databases. These checks cover the currently implemented operations; they do not prove full Temporal compatibility.
+The command requires `MONGODB_TEST_URI`, disables Go's test result cache, and displays individual test results. The integration tests create and remove uniquely named temporary databases on the MongoDB server specified by that URI. Use a development server with permissions to create and drop those test databases. These checks cover the currently implemented operations; they do not prove full Temporal compatibility. The GitHub Actions workflow does not provision MongoDB, so database integration tests are not exercised there. Run the versioned Podman replica-set checks below before changing a supported development target.
+
+Run the MongoDB store integration suite against MongoDB 7.0 and 9.0 (the current development baseline also records 8.0.40) with:
+
+```sh
+scripts/test-podman-mongodb-compatibility.sh
+```
+
+To include the baseline in that run, set the images explicitly:
+
+```sh
+MONGODB_COMPAT_IMAGES='mongo:7.0 mongo:8.0.40 mongo:9.0' \
+  scripts/test-podman-mongodb-compatibility.sh
+```
+
+The script creates a disposable Podman network and one-node replica set per image, runs all `mongodb` package tests with `test_dep` and `integration` tags, and removes only those temporary resources. It requires a running Podman machine with enough memory for one MongoDB container. It does not start a Temporal Server. The default tags resolve to the registry's current patch release; record `mongod --version` output when adding a compatibility result.
+
+To check the published Temporal v1.34.0 release candidate against the current local MongoDB 8.0.40 replica set, copy the dependency files to a temporary directory and change only the Server module requirement there:
+
+```sh
+compat_dir=$(mktemp -d)
+trap 'rm -rf "$compat_dir"' EXIT
+cp go.mod "$compat_dir/temporal.mod"
+cp go.sum "$compat_dir/temporal.sum"
+GOWORK=off mise exec -- go mod edit -modfile="$compat_dir/temporal.mod" \
+  -require=go.temporal.io/server@v1.34.0-171.0-rc.20261217112302
+MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
+  GOWORK=off mise exec -- go test -mod=mod -modfile="$compat_dir/temporal.mod" \
+  -tags 'test_dep integration' -count=1 ./mongodb
+```
+
+This checks the plugin's store suite against the candidate's resolved dependencies. It does not run the custom Temporal Server or make the prerelease a supported deployment target. The test completed against v1.34.0-171.0-rc.20261217112302 and MongoDB 8.0.40.
 
 Run the pinned upstream Temporal history suite separately with:
 

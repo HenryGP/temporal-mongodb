@@ -10,22 +10,22 @@ Statuses describe the scope implemented and verified so far. Mark a milestone co
 
 ### 1. Module, compatibility, and server entry point — In progress
 
-The independent Go module, pinned Temporal and Go versions, local tooling, CI scaffolding, and a custom server entry point exist. The server binary builds and its MongoDB-only configuration parses. An isolated server run completed workflow and visibility checks and recovered a workflow after a server restart.
+The independent Go module, pinned Temporal and Go versions, local tooling, CI scaffolding, and a custom server entry point exist. The server binary builds and its MongoDB-only configuration parses. An isolated server run completed workflow and visibility checks and recovered a workflow after a server restart. Temporal v1.33.0/Go 1.27.5 is the only stable end-to-end compatibility anchor. MongoDB 7.0.50 and 9.0.9 now pass the MongoDB store integration suite in addition to the v1.33.0/MongoDB 8.0.40 baseline. A v1.32.0 compile check with its matching Temporal API/SDK dependencies failed because that server version lacks interfaces and request fields required by this implementation. The published v1.34.0 prerelease candidate compiles and passes the MongoDB store suite against MongoDB 8.0.40; the stable v1.34.0 module was not available from the Go module proxy on 2026-12-28, and no server-level candidate test was run.
 
 Remaining:
 
 - Extend server configuration, authorization, security and deployment validation beyond the local smoke test.
-- Expand the [development compatibility record](docs/compatibility.md) to additional versions and deployment configurations as results become available.
+- Expand the [development compatibility record](docs/compatibility.md) with a custom-server smoke when Temporal v1.34.0 is stable and with authenticated deployment configurations.
 - Confirm upgrades across the experimental custom persistence interface and document configuration and deployment.
 
 ### 2. MongoDB connection and schema management — In progress
 
-The factory validates basic configuration and manages MongoDB clients. Schema initialization upgrades the version `0` scaffold to version `1` after preparing namespace metadata and indexes for history, matching, execution records, replication DLQ, legacy queues, and Queue V2. Upgrade from an existing version `0` database, retry after a failed step, and concurrent initialization are tested. The local development setup uses a Podman MongoDB replica set. Store constructors check schema and transaction-capable topology before returning the transactional stores.
+The factory validates basic configuration and manages MongoDB clients. Schema initialization upgrades the version `0` scaffold to version `1` after preparing namespace metadata and indexes for history, matching, execution records, replication DLQ, legacy queues, and Queue V2. Upgrade from an existing version `0` database, retry after a failed step, and concurrent initialization are tested. The local development setup uses a Podman MongoDB replica set. Store integration suites pass with MongoDB 7.0.50, 8.0.40 and 9.0.9 on single-node replica sets; failover has been exercised on three-node MongoDB 8.0.40. Store constructors check schema and transaction-capable topology before returning the transactional stores.
 
 Remaining:
 
 - Test backup/restore and rolling compatibility; version 1 currently requires stopping older writers, and downgrade requires restoring a backup.
-- Validate connection and topology behavior, transaction configuration, credentials, timeouts, failure reporting, and index access patterns under supported deployments.
+- Validate authenticated and TLS connections, least-privilege roles, managed-service topology behavior, transaction configuration, timeouts, failure reporting, and index access patterns under supported deployments. Current version tests use unauthenticated local replica sets.
 - Test MongoDB document and transaction limits for all relevant operations and document supported limits.
 
 ### 3. Shard, namespace, and cluster metadata — In progress
@@ -113,9 +113,9 @@ Remaining:
 ## Recommended remaining sequence
 
 1. Expand concurrency, failure, migration and recovery coverage across the factory stores.
-2. Complete failover, load, backup/restore and rolling-upgrade validation; publish reproducible compatibility results and operational guidance.
-3. Expand authorized server-level workflow and replication testing, including failure recovery and both DLQ paths.
-4. Measure MongoDB visibility query plans, index growth, and representative throughput; validate failover and rolling upgrades.
+2. Expand deployment validation to authenticated/TLS MongoDB and managed replica-set topologies; keep the [operations guide](docs/operations.md) and compatibility record current.
+3. Recheck Temporal compatibility when v1.34.0 is stable and run the custom-server workflow smoke against it; v1.32.0 lacks required persistence/visibility APIs.
+4. Validate node restart under sustained load, network partitions, ownership transfer, rolling compatibility and production-shaped capacity before describing the plugin as production-ready.
 
 ## Engineering principles
 

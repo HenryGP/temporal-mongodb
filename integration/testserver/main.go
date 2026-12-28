@@ -15,7 +15,6 @@ import (
 	"go.temporal.io/server/common/config"
 	"go.temporal.io/server/common/log"
 	"go.temporal.io/server/common/namespace"
-	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/postgresql"
 	"go.temporal.io/server/common/testing/testhooks"
 	"go.temporal.io/server/temporal"
 
@@ -77,7 +76,8 @@ func run() error {
 		}
 		return execute()
 	}, testhooks.GlobalScope)
-	server, err := temporal.NewServer(temporal.WithConfig(cfg), temporal.WithLogger(logger), temporal.ForServices(temporal.DefaultServices), temporal.WithCustomDataStoreFactory(&mongodb.Factory{}), temporal.WithAuthorizer(authorizer), temporal.WithClaimMapper(func(*config.Config) authorization.ClaimMapper { return claims }), temporal.WithAudienceGetter(func(*config.Config) authorization.JWTAudienceMapper { return audience }), temporal.WithTestHooks(hooks), temporal.InterruptOn(temporal.InterruptCh()))
+	factory := &mongodb.Factory{}
+	server, err := temporal.NewServer(temporal.WithConfig(cfg), temporal.WithLogger(logger), temporal.ForServices(temporal.DefaultServices), temporal.WithCustomDataStoreFactory(factory), temporal.WithCustomVisibilityStoreFactory(factory), temporal.WithAuthorizer(authorizer), temporal.WithClaimMapper(func(*config.Config) authorization.ClaimMapper { return claims }), temporal.WithAudienceGetter(func(*config.Config) authorization.JWTAudienceMapper { return audience }), temporal.WithTestHooks(hooks), temporal.InterruptOn(temporal.InterruptCh()))
 	if err != nil {
 		return err
 	}

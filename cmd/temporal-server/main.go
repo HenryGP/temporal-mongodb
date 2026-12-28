@@ -11,7 +11,6 @@ import (
 	"go.temporal.io/server/common/authorization"
 	"go.temporal.io/server/common/config"
 	"go.temporal.io/server/common/log"
-	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/postgresql"
 	"go.temporal.io/server/temporal"
 
 	"github.com/HenryGP/temporal-mongodb/mongodb"
@@ -58,7 +57,8 @@ func run() error {
 			return fmt.Errorf("service names must not be empty")
 		}
 	}
-	server, err := temporal.NewServer(temporal.WithConfig(cfg), temporal.WithLogger(logger), temporal.ForServices(names), temporal.WithCustomDataStoreFactory(&mongodb.Factory{}), temporal.WithAuthorizer(authorizer), temporal.WithClaimMapper(func(*config.Config) authorization.ClaimMapper { return claims }), temporal.WithAudienceGetter(func(*config.Config) authorization.JWTAudienceMapper { return audience }), temporal.InterruptOn(temporal.InterruptCh()))
+	factory := &mongodb.Factory{}
+	server, err := temporal.NewServer(temporal.WithConfig(cfg), temporal.WithLogger(logger), temporal.ForServices(names), temporal.WithCustomDataStoreFactory(factory), temporal.WithCustomVisibilityStoreFactory(factory), temporal.WithAuthorizer(authorizer), temporal.WithClaimMapper(func(*config.Config) authorization.ClaimMapper { return claims }), temporal.WithAudienceGetter(func(*config.Config) authorization.JWTAudienceMapper { return audience }), temporal.InterruptOn(temporal.InterruptCh()))
 	if err != nil {
 		return fmt.Errorf("create Temporal server: %w", err)
 	}

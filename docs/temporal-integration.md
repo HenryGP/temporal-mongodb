@@ -2,9 +2,9 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queues, Queue V2, and Nexus endpoint stores are exposed by the factory. The schema command initializes and upgrades the schema; a separate custom server entry point is available. Compatibility remains a target: persistence suites and isolated workflow and replication smoke tests pass, while broader workflows, replication failures, and operational testing remain. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes Temporal's core persistence and visibility factory interfaces. Shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queues, Queue V2, Nexus endpoint, and workflow visibility stores are available. The schema command initializes and upgrades MongoDB indexes and metadata; a separate custom Temporal Server entry point is available. Factory-backed persistence suites and isolated MongoDB-only workflow, restart, visibility, replication, and DLQ tests pass. Broader query conformance and operational testing remain. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
-The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Current local integration tests use PostgreSQL visibility, but the intended deployment is MongoDB-only. MongoDB visibility is required work for this implementation; PostgreSQL is temporary test infrastructure and does not meet the deployment goal.
+The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its persistence and visibility factories to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. The local custom server now uses MongoDB for both core persistence and visibility.
 
 ## Integration path
 
@@ -17,7 +17,7 @@ Custom server entry point
   -> Temporal managers and MongoDB-backed stores
 ```
 
-The entry point loads a Temporal configuration, selects services, constructs the plugin factory, and passes it through `temporal.WithCustomDataStoreFactory`. It reports startup errors and uses Temporal's interrupt channel for shutdown. Temporal offers `WithServerConfigFilePath`, `WithConfigLoader`, and `WithConfig` for supplying configuration. PostgreSQL visibility also requires the PostgreSQL SQL plugin to be linked into the custom binary, as in Temporal's server entry point.
+The entry point loads a Temporal configuration, selects services, constructs the plugin factory, and passes it through `temporal.WithCustomDataStoreFactory` and `temporal.WithCustomVisibilityStoreFactory`. It reports startup errors and uses Temporal's interrupt channel for shutdown. Temporal offers `WithServerConfigFilePath`, `WithConfigLoader`, and `WithConfig` for supplying configuration.
 
 Temporal's `DataStoreFactoryProvider` selects the backend using the datastore named by `persistence.defaultStore`. For a custom datastore it calls the injected factory with the custom configuration, resolver, cluster name, logger, metrics handler, and serializer. Temporal builds its managers around the resulting stores and applies its own wrappers. The provider can be invoked during cluster metadata initialization, system namespace initialization, and service initialization, so factory construction and resource ownership must support multiple instances. Temporal calls the datastore factory's `Close` through lifecycle hooks; initialization paths also need to release their resources. Store closures and factory closure must not prematurely close resources shared by another instance.
 
@@ -42,29 +42,28 @@ Each returned store has its own interface in `common/persistence/persistence_int
 
 ## Configuration design
 
-This fragment shows the datastore configuration shape. For a complete local example, see `config/development-mongodb.yaml`; PostgreSQL visibility schema setup and server workflow validation remain necessary.
+This fragment shows the datastore configuration shape. For a complete local example, see `config/development-mongodb.yaml`.
 
 ```yaml
 persistence:
-  defaultStore: mongodb-default
-  visibilityStore: postgres-visibility
+  defaultStore: mongodb
+  visibilityStore: mongodb-visibility
   numHistoryShards: 4
   datastores:
-    mongodb-default:
+    mongodb:
       customDatastore:
         name: mongodb
         indexName: temporal
         options:
           uri: "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true"
           database: "temporal"
-    postgres-visibility:
-      sql:
-        pluginName: postgres12
-        databaseName: temporal_visibility
-        connectAddr: 127.0.0.1:5432
-        connectProtocol: tcp
-        user: temporal
-        password: temporal
+    mongodb-visibility:
+      customDatastore:
+        name: mongodb
+        indexName: temporal_visibility
+        options:
+          uri: "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true"
+          database: "temporal"
 ```
 
 `defaultStore` and `visibilityStore` name entries in `datastores`. Temporal requires a visibility store and validates that each datastore specifies one backend. `customDatastore` exposes `name`, `indexName`, and an untyped `options` map; the plugin must define and validate its own option schema. `indexName` is Temporal's identifier for the custom datastore and should be unique across configured custom and visibility stores. The MongoDB database is configured separately with `options.database`. The sample credentials are placeholders for local development; configuration and secret handling need their own design. The number of history shards is a cluster initialization choice and must be planned before first startup.
@@ -107,15 +106,15 @@ Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue inc
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
-Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility requires that interface plus query, search attribute, and pagination semantics; the core persistence factory does not provide it. The custom server must wire both MongoDB factories and expose schema lifecycle for visibility collections and indexes. PostgreSQL visibility currently requires its own database and versioned Temporal visibility schema only for the existing integration tests; it is not the target deployment.
+Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility implements that factory and supports the Temporal v1.33 store interface, typed search attributes, filters, counts, grouping, and keyset pagination. Schema initialization prepares a unique namespace/run index, the default listing-order index, and a wildcard index for custom search attributes. Focused integration and server tests pass; broad query conformance, load, and failover validation remain.
 
 ## Delivery sequence
 
 1. Define and validate the MongoDB configuration and lifecycle, including error propagation from the no-error `NewFactory` seam.
-2. Build the custom server entry point and load configuration with MongoDB core persistence and PostgreSQL visibility for current integration tests.
+2. Build the custom server entry point and load configuration with MongoDB core persistence and visibility.
 3. Implement each store in the order in the [implementation plan](../IMPLEMENTATION_PLAN.md), with interface assertions and focused behavior checks.
 4. Run Temporal's applicable persistence suites, then exercise complete workflows, restarts, concurrency, failures, and database failover before claiming compatibility.
-5. Implement and wire MongoDB visibility, then verify end-to-end workflows and visibility queries with no PostgreSQL dependency.
+5. Expand visibility query conformance and test CHASM, admin queries, failover, and representative index growth.
 6. Record tested Temporal and MongoDB versions and repeat the interface and behavior review on every Temporal upgrade.
 
 ## Upstream references

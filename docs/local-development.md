@@ -182,22 +182,13 @@ make test-upstream-legacy-queue
 
 ## Custom server preparation
 
-The custom server binary and `config/development-mongodb.yaml` are intended for local integration testing. MongoDB core schema initialization must finish first. Create a separate PostgreSQL visibility database and install the pinned Temporal v1.33 PostgreSQL v12 visibility schema using Temporal's schema tooling. Set `POSTGRES_PASSWORD`, and set `POSTGRES_USER`, `POSTGRES_ADDRESS`, `MONGODB_URI`, and `MONGODB_DATABASE` when the defaults do not match the local setup. The sample binds services to localhost and is not production configuration. For an existing empty `temporal_visibility` PostgreSQL database and the sibling pinned Temporal checkout, the schema can be initialized with Temporal's SQL tool (adjust the host, port and user for your database):
-
-```sh
-export SQL_HOST=127.0.0.1 SQL_PORT=5432 SQL_USER=temporal SQL_PLUGIN=postgres12 SQL_DATABASE=temporal_visibility
-export SQL_PASSWORD="$POSTGRES_PASSWORD"
-GOWORK=off mise exec -- go -C ../temporal run -mod=readonly ./cmd/tools/sql setup-schema -v 0.0
-GOWORK=off mise exec -- go -C ../temporal run -mod=readonly ./cmd/tools/sql update-schema -d ./schema/postgresql/v12/visibility/versioned
-```
-
-These schema commands write to the specified PostgreSQL database; check the target and use a backup before operating on an existing database. The custom server binary can be built without starting it:
+The custom server binary and `config/development-mongodb.yaml` use MongoDB for core persistence and visibility. Initialize the selected MongoDB database first. Set `MONGODB_URI` and `MONGODB_DATABASE` when the defaults do not match the local setup. The sample binds services to localhost and is not production configuration. The custom server binary can be built without starting it:
 
 ```sh
 GOWORK=off mise exec -- go build -o /tmp/temporal-mongodb-server ./cmd/temporal-server
 ```
 
-Once explicitly authorized to run Temporal, use the built binary with `-config-file config/development-mongodb.yaml`. An isolated local smoke run has verified server startup, selected workflow behavior, a PostgreSQL visibility query, and one restart recovery scenario. Broader workflows, replication, failures, and operations remain to be tested.
+Use the built binary with `-config-file config/development-mongodb.yaml`. The isolated local server script below has verified workflow execution and visibility queries using only MongoDB, plus recovery after restart. The separate replication script exercises MongoDB visibility on both clusters.
 
 Run all store-level upstream suites and focused checks against the replica set with:
 
@@ -234,29 +225,21 @@ MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=tru
 
 On the same machine and replica set, the run completed approximately 282 mutations/second for four workflows sharing one shard, and 872 mutations/second across four shards. The measurements cover small mutations only; they are not per-operation latency percentiles or server capacity estimates.
 
-To verify the pinned PostgreSQL visibility schema independently, without starting Temporal Server, run:
-
-```sh
-scripts/test-podman-postgres-visibility.sh
-```
-
-This builds the pinned Temporal SQL tool in a temporary directory, creates a memory-limited PostgreSQL 16 container, installs the visibility schema, and removes that container and its temporary data. The check passed with PostgreSQL 16.16; it does not exercise server visibility operations.
-
-With authorization to start a local Temporal Server, the isolated smoke and restart-recovery checks can be run with:
+The isolated MongoDB-only server smoke and restart-recovery checks can be run with:
 
 ```sh
 scripts/test-temporal-integration.sh
 ```
 
-The script requires the local Podman MongoDB replica set and unused localhost ports from the sample configuration. It creates a unique temporary MongoDB database and a memory-limited PostgreSQL container, installs the pinned visibility schema, starts the server, runs the checks, restarts the server for recovery verification, and removes its temporary resources. It does not push code or modify the development database.
+The script requires the local Podman MongoDB replica set and unused localhost ports from the sample configuration. It creates a unique temporary MongoDB database, initializes both persistence and visibility indexes, starts the server, runs the checks, restarts the server for recovery verification, and removes its temporary database. It does not modify the development database.
 
-With authorization to run two local Temporal clusters, the isolated namespace and workflow-history replication and failover check can be run with:
+The isolated namespace and workflow-history replication and failover check can be run with:
 
 ```sh
 scripts/test-temporal-replication.sh
 ```
 
-The script creates two temporary MongoDB databases and a memory-limited PostgreSQL container with separate visibility databases, starts two servers on distinct localhost ports, and removes those temporary resources. It tests synthetic DLQ admin read and purge, then uses a separate test-only standby binary and scoped fault hooks to verify failure-generated namespace and default history DLQ V2 tasks and merge recovery. The normal server binary does not contain those hooks. It requires the ports listed in the script to be free and sufficient host memory for both servers.
+The script creates two temporary MongoDB databases, starts two servers on distinct localhost ports, and removes those temporary databases. It tests synthetic DLQ admin read and purge, then uses a separate test-only standby binary and scoped fault hooks to verify failure-generated namespace and default history DLQ V2 tasks and merge recovery. The normal server binary does not contain those hooks. It requires the ports listed in the script to be free and sufficient host memory for both servers.
 
 To test the legacy history DLQ, which also disables transition history for this isolated run, use:
 

@@ -21,6 +21,7 @@ import (
 	"go.temporal.io/server/common/persistence"
 	"go.temporal.io/server/common/persistence/client"
 	"go.temporal.io/server/common/persistence/serialization"
+	"go.temporal.io/server/common/persistence/visibility"
 	"go.temporal.io/server/common/resolver"
 )
 
@@ -28,8 +29,9 @@ import (
 type Factory struct{}
 
 var (
-	_ client.AbstractDataStoreFactory = (*Factory)(nil)
-	_ persistence.DataStoreFactory    = (*storeFactory)(nil)
+	_ client.AbstractDataStoreFactory   = (*Factory)(nil)
+	_ persistence.DataStoreFactory      = (*storeFactory)(nil)
+	_ visibility.VisibilityStoreFactory = (*Factory)(nil)
 )
 
 // NewFactory validates configuration and returns a factory for Temporal stores.

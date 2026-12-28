@@ -156,6 +156,72 @@ func verifyLegacyQueueSchema(ctx context.Context, database *mongo.Database) erro
 	return nil
 }
 
+func visibilityIndexSpecs() []struct {
+	name   string
+	keys   bson.D
+	unique bool
+} {
+	return []struct {
+		name   string
+		keys   bson.D
+		unique bool
+	}{
+		{"visibility_execution_unique", bson.D{{Key: "namespace_id", Value: int32(1)}, {Key: "run_id", Value: int32(1)}}, true},
+		{"visibility_execution_order", bson.D{{Key: "namespace_id", Value: int32(1)}, {Key: "sort_close_time", Value: int32(-1)}, {Key: "start_time", Value: int32(-1)}, {Key: "run_id", Value: int32(1)}}, false},
+		{"visibility_search_attributes_wildcard", bson.D{{Key: "search_attributes.$**", Value: int32(1)}}, false},
+	}
+}
+
+func visibilityIndexModels() []mongo.IndexModel {
+	specs := visibilityIndexSpecs()
+	models := make([]mongo.IndexModel, 0, len(specs))
+	for _, spec := range specs {
+		indexOptions := options.Index().SetName(spec.name).SetUnique(spec.unique)
+		models = append(models, mongo.IndexModel{Keys: spec.keys, Options: indexOptions})
+	}
+	return models
+}
+
+func verifyVisibilitySchema(ctx context.Context, database *mongo.Database) error {
+	if err := verifyNamespaceSchema(ctx, database); err != nil {
+		return err
+	}
+	for _, spec := range visibilityIndexSpecs() {
+		if err := verifyIndex(ctx, database, visibilityCollectionName, spec.name, spec.keys, spec.unique); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func verifyIndex(ctx context.Context, database *mongo.Database, collection, name string, keys bson.D, unique bool) error {
+	cursor, err := database.Collection(collection).Indexes().List(ctx)
+	if err != nil {
+		return fmt.Errorf("list %s indexes: %w", collection, err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+	for cursor.Next(ctx) {
+		var index struct {
+			Name      string   `bson:"name"`
+			Keys      bson.D   `bson:"key"`
+			Unique    bool     `bson:"unique"`
+			Sparse    bool     `bson:"sparse"`
+			Partial   bson.Raw `bson:"partialFilterExpression"`
+			Collation bson.Raw `bson:"collation"`
+		}
+		if err := cursor.Decode(&index); err != nil {
+			return fmt.Errorf("decode %s index: %w", collection, err)
+		}
+		if index.Name == name && reflect.DeepEqual(index.Keys, keys) && index.Unique == unique && !index.Sparse && len(index.Partial) == 0 && len(index.Collation) == 0 {
+			return nil
+		}
+	}
+	if err := cursor.Err(); err != nil {
+		return fmt.Errorf("read %s indexes: %w", collection, err)
+	}
+	return fmt.Errorf("required index %s is missing or incompatible", name)
+}
+
 func verifyPersistenceSchema(ctx context.Context, database *mongo.Database) error {
 	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary())
 	var hello struct {
@@ -333,6 +399,11 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	} {
 		if _, err := database.Collection(spec.collection, collectionOptions).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: spec.keys, Options: options.Index().SetName(spec.name)}); err != nil {
 			return fmt.Errorf("create %s index: %w", spec.name, err)
+		}
+	}
+	for _, index := range visibilityIndexModels() {
+		if _, err := database.Collection(visibilityCollectionName, collectionOptions).Indexes().CreateOne(ctx, index); err != nil {
+			return fmt.Errorf("create MongoDB visibility index: %w", err)
 		}
 	}
 	// The marker advances only after every idempotent step succeeds. Concurrent

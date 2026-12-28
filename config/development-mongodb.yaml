@@ -7,7 +7,7 @@ log:
 
 persistence:
   defaultStore: mongodb
-  visibilityStore: postgres-visibility
+  visibilityStore: mongodb-visibility
   numHistoryShards: 4
   datastores:
     mongodb:
@@ -17,17 +17,13 @@ persistence:
         options:
           uri: {{ default "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true" (env "MONGODB_URI") | quote }}
           database: {{ default "temporal" (env "MONGODB_DATABASE") | quote }}
-    postgres-visibility:
-      sql:
-        pluginName: "postgres12"
-        databaseName: "temporal_visibility"
-        connectAddr: {{ default "127.0.0.1:5432" (env "POSTGRES_ADDRESS") | quote }}
-        connectProtocol: "tcp"
-        user: {{ default "temporal" (env "POSTGRES_USER") | quote }}
-        password: {{ env "POSTGRES_PASSWORD" | quote }}
-        maxConns: 2
-        maxIdleConns: 2
-        maxConnLifetime: "1h"
+    mongodb-visibility:
+      customDatastore:
+        name: mongodb
+        indexName: temporal_visibility
+        options:
+          uri: {{ default "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true" (env "MONGODB_URI") | quote }}
+          database: {{ default "temporal" (env "MONGODB_DATABASE") | quote }}
 
 global:
   membership:

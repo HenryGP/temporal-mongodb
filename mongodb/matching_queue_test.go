@@ -57,4 +57,48 @@ func TestMatchingQueueRangeUpdates(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, []int64{2, 3}, got.RangeID)
 	require.Equal(t, blob, got.TaskQueueInfo)
+	deleteReq := &persistence.DeleteTaskQueueRequest{TaskQueue: &persistence.TaskQueueKey{NamespaceID: namespace, TaskQueueName: "queue", TaskQueueType: enumspb.TASK_QUEUE_TYPE_WORKFLOW}, RangeID: 1}
+	require.ErrorAs(t, store.DeleteTaskQueue(ctx, deleteReq), new(*persistence.ConditionFailedError))
+	_, err = store.GetTaskQueue(ctx, get)
+	require.NoError(t, err)
+	deleteReq.RangeID = got.RangeID
+	require.NoError(t, store.DeleteTaskQueue(ctx, deleteReq))
+	require.ErrorAs(t, store.DeleteTaskQueue(ctx, deleteReq), new(*persistence.ConditionFailedError))
+	_, err = store.GetTaskQueue(ctx, get)
+	require.ErrorAs(t, err, new(*serviceerror.NotFound))
+}
+
+func TestMatchingQueueListing(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_matching_list_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	store := &matchingQueueRecords{queues: db.Collection("matching_queues")}
+	namespace := "00000000-0000-0000-0000-000000000001"
+	for i, name := range []string{"a", "b", "c"} {
+		blob := persistence.NewDataBlob([]byte(name), "Proto3")
+		require.NoError(t, store.CreateTaskQueue(ctx, &persistence.InternalCreateTaskQueueRequest{NamespaceID: namespace, TaskQueue: name, TaskType: enumspb.TASK_QUEUE_TYPE_WORKFLOW, RangeID: int64(i + 1), TaskQueueInfo: blob}))
+	}
+	var got []string
+	var token []byte
+	for {
+		resp, err := store.ListTaskQueue(ctx, &persistence.ListTaskQueueRequest{PageSize: 2, PageToken: token})
+		require.NoError(t, err)
+		for _, item := range resp.Items {
+			got = append(got, string(item.TaskQueue.GetData()))
+		}
+		token = resp.NextPageToken
+		if len(token) == 0 {
+			break
+		}
+	}
+	require.Equal(t, []string{"a", "b", "c"}, got)
+	_, err = store.ListTaskQueue(ctx, &persistence.ListTaskQueueRequest{PageSize: 2, PageToken: []byte("invalid")})
+	require.ErrorAs(t, err, new(*serviceerror.InvalidArgument))
 }

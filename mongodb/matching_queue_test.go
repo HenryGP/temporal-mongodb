@@ -144,3 +144,53 @@ func TestMatchingTaskPersistence(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, deleted)
 }
+
+func TestMatchingUserDataTransactions(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_matching_user_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	require.NoError(t, InitializeSchema(ctx, db))
+	store := &matchingQueueRecords{userData: db.Collection("matching_user_data")}
+	ns := "00000000-0000-0000-0000-000000000001"
+	blob := persistence.NewDataBlob([]byte("data"), "Proto3")
+	applied := false
+	req := &persistence.InternalUpdateTaskQueueUserDataRequest{NamespaceID: ns, Updates: map[string]*persistence.InternalSingleTaskQueueUserDataUpdate{"a": {UserData: blob, BuildIdsAdded: []string{"build"}, Applied: &applied}, "b": {UserData: blob, BuildIdsAdded: []string{"build"}}}}
+	require.NoError(t, store.UpdateTaskQueueUserData(ctx, req))
+	require.True(t, applied)
+	names, err := store.GetTaskQueuesByBuildId(ctx, &persistence.GetTaskQueuesByBuildIdRequest{NamespaceID: ns, BuildID: "build"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b"}, names)
+	count, err := store.CountTaskQueuesByBuildId(ctx, &persistence.CountTaskQueuesByBuildIdRequest{NamespaceID: ns, BuildID: "build"})
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	conflict := false
+	req.Updates["a"].Version = 1
+	req.Updates["a"].BuildIdsRemoved = []string{"build"}
+	req.Updates["a"].BuildIdsAdded = nil
+	req.Updates["b"].Conflicting = &conflict
+	err = store.UpdateTaskQueueUserData(ctx, req)
+	require.ErrorAs(t, err, new(*persistence.ConditionFailedError))
+	require.True(t, conflict)
+	require.False(t, applied)
+	got, err := store.GetTaskQueueUserData(ctx, &persistence.GetTaskQueueUserDataRequest{NamespaceID: ns, TaskQueue: "a"})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, got.Version)
+	names, err = store.GetTaskQueuesByBuildId(ctx, &persistence.GetTaskQueuesByBuildIdRequest{NamespaceID: ns, BuildID: "build"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b"}, names)
+	page, err := store.ListTaskQueueUserDataEntries(ctx, &persistence.ListTaskQueueUserDataEntriesRequest{NamespaceID: ns, PageSize: 1})
+	require.NoError(t, err)
+	require.Len(t, page.Entries, 1)
+	require.Equal(t, "a", page.Entries[0].TaskQueue)
+	page, err = store.ListTaskQueueUserDataEntries(ctx, &persistence.ListTaskQueueUserDataEntriesRequest{NamespaceID: ns, PageSize: 1, NextPageToken: page.NextPageToken})
+	require.NoError(t, err)
+	require.Len(t, page.Entries, 1)
+	require.Equal(t, "b", page.Entries[0].TaskQueue)
+}

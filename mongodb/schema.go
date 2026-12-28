@@ -196,5 +196,13 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if _, err := database.Collection("matching_tasks", collectionOptions).Indexes().CreateOne(ctx, matchingTasksIndex); err != nil {
 		return fmt.Errorf("create matching task index: %w", err)
 	}
+	for _, index := range []mongo.IndexModel{
+		{Keys: bson.D{{Key: "_id.namespace_id", Value: 1}, {Key: "_id.queue", Value: 1}}, Options: options.Index().SetName("matching_user_data_order")},
+		{Keys: bson.D{{Key: "_id.namespace_id", Value: 1}, {Key: "build_ids", Value: 1}, {Key: "_id.queue", Value: 1}}, Options: options.Index().SetName("matching_build_id_lookup")},
+	} {
+		if _, err := database.Collection("matching_user_data", collectionOptions).Indexes().CreateOne(ctx, index); err != nil {
+			return fmt.Errorf("create matching user data index: %w", err)
+		}
+	}
 	return nil
 }

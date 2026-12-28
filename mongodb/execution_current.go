@@ -3,6 +3,7 @@ package mongodb
 import (
 	"context"
 	"errors"
+	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -29,10 +30,16 @@ type currentExecutionDocument struct {
 	State            enumsspb.WorkflowExecutionState `bson:"state"`
 	Status           enumspb.WorkflowExecutionStatus `bson:"status"`
 	LastWriteVersion int64                           `bson:"last_write_version"`
+	StateBlob        *storedBlob                     `bson:"state_blob"`
+	StartTime        *time.Time                      `bson:"start_time"`
 }
 
 //nolint:unused // The factory enables this store once the full interface is implemented.
-type executionRecords struct{ current, executions, components *mongo.Collection }
+type executionRecords struct {
+	current, executions, components *mongo.Collection
+	historyTasks                    *historyTaskRecords
+	history                         *historyRecords
+}
 
 //nolint:unused // Exposed through the execution store once all required methods are implemented.
 func (s *executionRecords) GetCurrentExecution(ctx context.Context, req *persistence.GetCurrentExecutionRequest) (*persistence.InternalGetCurrentExecutionResponse, error) {

@@ -158,8 +158,20 @@ func (f *storeFactory) NewExecutionStore() (persistence.ExecutionStore, error) {
 	return nil, f.unavailable("execution store")
 }
 
-func (f *storeFactory) NewQueue(persistence.QueueType) (persistence.Queue, error) {
-	return nil, f.unavailable("queue")
+func (f *storeFactory) NewQueue(queueType persistence.QueueType) (persistence.Queue, error) {
+	if f.err != nil {
+		return nil, f.unavailable("queue")
+	}
+	if queueType <= 0 {
+		return nil, errors.New("legacy queue type must be positive")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyLegacyQueueSchema(ctx, f.database); err != nil {
+		return nil, fmt.Errorf("legacy queue schema is not ready: %w", err)
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	return &legacyQueue{queueType: queueType, metadata: f.database.Collection("legacy_queue_metadata", opts), messages: f.database.Collection("legacy_queue_messages", opts)}, nil
 }
 
 func (f *storeFactory) NewQueueV2() (persistence.QueueV2, error) {

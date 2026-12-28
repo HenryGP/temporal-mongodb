@@ -112,6 +112,50 @@ func verifyMatchingSchema(ctx context.Context, database *mongo.Database, fair bo
 	return nil
 }
 
+func verifyLegacyQueueSchema(ctx context.Context, database *mongo.Database) error {
+	if err := verifyNamespaceSchema(ctx, database); err != nil {
+		return err
+	}
+	for _, spec := range []struct {
+		collection, name string
+		keys             bson.D
+	}{
+		{"legacy_queue_metadata", "legacy_queue_metadata_version", bson.D{{Key: "version", Value: int32(1)}}},
+		{"legacy_queue_messages", "legacy_queue_message_order", bson.D{{Key: "_id.type", Value: int32(1)}, {Key: "_id.id", Value: int32(1)}}},
+	} {
+		cursor, err := database.Collection(spec.collection).Indexes().List(ctx)
+		if err != nil {
+			return fmt.Errorf("list %s indexes: %w", spec.collection, err)
+		}
+		found := false
+		for cursor.Next(ctx) {
+			var idx struct {
+				Name      string   `bson:"name"`
+				Keys      bson.D   `bson:"key"`
+				Sparse    bool     `bson:"sparse"`
+				Partial   bson.Raw `bson:"partialFilterExpression"`
+				Collation bson.Raw `bson:"collation"`
+			}
+			if err := cursor.Decode(&idx); err != nil {
+				_ = cursor.Close(ctx)
+				return err
+			}
+			if idx.Name == spec.name && reflect.DeepEqual(idx.Keys, spec.keys) && !idx.Sparse && len(idx.Partial) == 0 && len(idx.Collation) == 0 {
+				found = true
+			}
+		}
+		err = cursor.Err()
+		_ = cursor.Close(ctx)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("required index %s is missing or incompatible", spec.name)
+		}
+	}
+	return nil
+}
+
 func verifyNamespaceSchema(ctx context.Context, database *mongo.Database) error {
 	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary())
 	var hello struct {
@@ -265,6 +309,17 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 		{"matching_queues", "matching_queue_order", bson.D{{Key: "_id.namespace_id", Value: 1}, {Key: "_id.name", Value: 1}, {Key: "_id.type", Value: 1}}},
 		{"fair_matching_queues", "matching_queue_order", bson.D{{Key: "_id.namespace_id", Value: 1}, {Key: "_id.name", Value: 1}, {Key: "_id.type", Value: 1}}},
 		{"fair_matching_tasks", "fair_matching_task_order", bson.D{{Key: "_id.queue", Value: 1}, {Key: "_id.subqueue", Value: 1}, {Key: "_id.pass", Value: 1}, {Key: "_id.id", Value: 1}}},
+	} {
+		if _, err := database.Collection(spec.collection, collectionOptions).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: spec.keys, Options: options.Index().SetName(spec.name)}); err != nil {
+			return fmt.Errorf("create %s index: %w", spec.name, err)
+		}
+	}
+	for _, spec := range []struct {
+		collection, name string
+		keys             bson.D
+	}{
+		{"legacy_queue_metadata", "legacy_queue_metadata_version", bson.D{{Key: "version", Value: 1}}},
+		{"legacy_queue_messages", "legacy_queue_message_order", bson.D{{Key: "_id.type", Value: 1}, {Key: "_id.id", Value: 1}}},
 	} {
 		if _, err := database.Collection(spec.collection, collectionOptions).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: spec.keys, Options: options.Index().SetName(spec.name)}); err != nil {
 			return fmt.Errorf("create %s index: %w", spec.name, err)

@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, classic and fair matching, Queue V2, and Nexus endpoint stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, classic and fair matching, legacy queues, Queue V2, and Nexus endpoint stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -103,7 +103,7 @@ Initial history task operations store immediate and scheduled task blobs in `his
 
 ## Queue V2
 
-Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue increments the queue's last message ID and inserts the message in one majority-committed transaction. Range deletion updates the minimum visible ID and deletes the eligible messages transactionally; the last message is retained as in Temporal's SQL backend. Schema initialization creates ordering indexes, and the factory checks schema readiness before creating the store. Temporal v1.33.0's shared Queue V2 suite passes locally through the factory. Legacy queues and replication DLQ remain separate work.
+Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue increments the queue's last message ID and inserts the message in one majority-committed transaction. Range deletion updates the minimum visible ID and deletes the eligible messages transactionally; the last message is retained as in Temporal's SQL backend. Schema initialization creates ordering indexes, and the factory checks schema readiness before creating the store. Temporal v1.33.0's shared Queue V2 suite passes locally through the factory. The execution store’s replication DLQ remains separate work.
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
@@ -147,3 +147,9 @@ Workflow execution deletion removes its execution and component records in one t
 The classic and fair matching stores use separate queue metadata and task collections. Classic tasks are ordered by task ID within a subqueue; fair tasks are ordered by pass and task ID. Task insertion obtains a conditional write on the queue range in the same transaction, so an ownership change conflicts with a stale writer. Fair task completion can also check the queue range. Versioned queue user data is shared between the two stores; each transaction updates user-data records and their build ID membership together.
 
 Schema initialization creates the matching collections and ordering and build ID indexes. Both factory constructors verify the required schema and transaction-capable topology. Temporal v1.33.0’s shared task queue metadata, classic task, fair task, and user-data suites pass locally through the factory. Operational failover, load testing and a full Temporal Server workflow remain separate milestones.
+
+## Legacy system queues
+
+The factory exposes Temporal’s legacy queue interface using `legacy_queue_metadata` and `legacy_queue_messages`. Positive queue types hold normal messages and their negative counterparts hold dead-letter messages. Enqueue advances a persisted high-water mark and inserts the message in the same majority-committed transaction. Message IDs remain monotonic even if all messages are deleted. Normal and dead-letter acknowledgment metadata use independent version checks. Reads and range deletion use the lower-exclusive, upper-inclusive boundaries used by Temporal’s SQL queue implementation.
+
+Schema initialization creates the metadata and message indexes, and the factory checks them before constructing a queue. Temporal v1.33.0’s shared legacy queue suite passes through the factory. Focused tests cover concurrent acknowledgment updates, rollback, message boundaries, paging, missing indexes, and an injected unknown commit result on a disposable MongoDB instance. Full database failover and load validation remain operational work.

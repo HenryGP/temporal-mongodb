@@ -32,7 +32,7 @@ type currentExecutionDocument struct {
 }
 
 //nolint:unused // The factory enables this store once the full interface is implemented.
-type executionRecords struct{ current *mongo.Collection }
+type executionRecords struct{ current, executions, components *mongo.Collection }
 
 //nolint:unused // Exposed through the execution store once all required methods are implemented.
 func (s *executionRecords) GetCurrentExecution(ctx context.Context, req *persistence.GetCurrentExecutionRequest) (*persistence.InternalGetCurrentExecutionResponse, error) {

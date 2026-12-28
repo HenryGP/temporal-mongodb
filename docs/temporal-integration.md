@@ -139,3 +139,5 @@ The creation tests also exercise duplicate runs, a shard transfer before the gua
 The partial execution store is also exercised through a test-only adapter using selected Temporal v1.33 creation tests. Those cases do not establish conformance for update, conflict resolution, or the complete execution store. Snapshot tests cover all currently represented component types and confirm rollback when an individual component exceeds MongoDB’s BSON document limit.
 
 The upstream `TestCreate_Conflict` case passes through the test-only adapter, including Temporal’s expected `WorkflowConditionFailedError`. The full suite also requires execution operations that have not been implemented.
+
+Workflow execution deletion removes its execution and component records in one transaction. Current-execution deletion filters by run ID and archetype so a request for an older run does not delete the current one. Four Temporal v1.33 upstream deletion cases pass through the test-only adapter; the execution store remains unavailable through the factory.

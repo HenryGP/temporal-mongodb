@@ -34,6 +34,14 @@ func (s *creationTestStore) GetCurrentExecution(ctx context.Context, req *persis
 	return s.records.GetCurrentExecution(ctx, req)
 }
 
+func (s *creationTestStore) DeleteWorkflowExecution(ctx context.Context, req *persistence.DeleteWorkflowExecutionRequest) error {
+	return s.records.DeleteWorkflowExecution(ctx, req)
+}
+
+func (s *creationTestStore) DeleteCurrentWorkflowExecution(ctx context.Context, req *persistence.DeleteCurrentWorkflowExecutionRequest) error {
+	return s.records.DeleteCurrentWorkflowExecution(ctx, req)
+}
+
 func TestUpstreamWorkflowCreation(t *testing.T) {
 	uri := os.Getenv("MONGODB_TEST_URI")
 	if uri == "" {
@@ -63,6 +71,10 @@ func TestUpstreamWorkflowCreation(t *testing.T) {
 		{"reuse conflict", base.TestCreate_Reuse_CurrentConflict},
 		{"zombie", base.TestCreate_Zombie},
 		{"duplicate run conflict", base.TestCreate_Conflict},
+		{"delete existing", base.TestDelete_Exists},
+		{"delete missing", base.TestDelete_NotExists},
+		{"delete current", base.TestDeleteCurrent_IsCurrent},
+		{"delete non-current", base.TestDeleteCurrent_NotCurrent},
 	} {
 		t.Run(tc.name, func(t *testing.T) { base.SetT(t); base.SetupTest(); defer base.TearDownTest(); tc.run() })
 	}

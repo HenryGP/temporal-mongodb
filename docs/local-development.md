@@ -61,6 +61,29 @@ The workspace should contain these modules:
 
 Keep `go.work` and `go.work.sum` in the common parent, outside both repositories. They describe the local development environment and should not be committed to either repository.
 
+## Build the MongoDB-enabled server from local Temporal source
+
+`cmd/temporal-server` is a small custom entry point that calls Temporal's upstream `temporal.NewServer` and registers this plugin's MongoDB factories for core persistence and visibility. It produces a separate server binary; the standard upstream binary does not load this plugin dynamically. Build against the pinned upstream source tag to keep the server APIs aligned with the plugin's `go.mod` dependency:
+
+```sh
+cd ~/src/temporal-dev
+git -C temporal checkout --detach v1.33.0
+cd temporal-mongodb
+scripts/build-temporal-server.sh ../temporal /tmp/temporal-server-mongodb
+```
+
+The script checks that the supplied checkout is the Temporal Server Go module, then creates a temporary Go workspace containing the Temporal checkout, its `common/testx` replacement module, and this plugin. It builds `./cmd/temporal-server` and removes the temporary workspace on exit. It does not edit either checkout's `go.mod` or `go.sum`, and it does not start the server. If the output argument is omitted, the binary is written to `bin/temporal-server-mongodb` in the plugin checkout.
+
+Use the MongoDB-only configuration already provided by this repository to run the binary after MongoDB is available and the schema is initialized:
+
+```sh
+cd ~/src/temporal-dev/temporal-mongodb
+export MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true'
+/tmp/temporal-server-mongodb -config-file config/development-mongodb.yaml
+```
+
+The server process starts only when you run the final command. For development on a changed Temporal checkout, pass that checkout to the script; the build will then compile against its current source and may fail if its persistence interfaces no longer match this plugin.
+
 Confirm the workspace is active:
 
 ```sh

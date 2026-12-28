@@ -180,5 +180,17 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if _, err := database.Collection("queue_v2_messages", collectionOptions).Indexes().CreateOne(ctx, messageIndex); err != nil {
 		return fmt.Errorf("create queue message index: %w", err)
 	}
+	for _, spec := range []struct {
+		collection string
+		name       string
+		keys       bson.D
+	}{
+		{"workflow_executions", "execution_scan_order", bson.D{{Key: "_id.shard_id", Value: 1}, {Key: "_id.namespace_id", Value: 1}, {Key: "_id.workflow_id", Value: 1}, {Key: "_id.run_id", Value: 1}}},
+		{"execution_components", "execution_component_order", bson.D{{Key: "_id.execution.shard_id", Value: 1}, {Key: "_id.execution.namespace_id", Value: 1}, {Key: "_id.execution.workflow_id", Value: 1}, {Key: "_id.execution.run_id", Value: 1}, {Key: "_id.kind", Value: 1}, {Key: "_id.id", Value: 1}}},
+	} {
+		if _, err := database.Collection(spec.collection, collectionOptions).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: spec.keys, Options: options.Index().SetName(spec.name)}); err != nil {
+			return fmt.Errorf("create %s index: %w", spec.name, err)
+		}
+	}
 	return nil
 }

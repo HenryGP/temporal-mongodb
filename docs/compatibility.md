@@ -9,6 +9,10 @@ These are observed test results, not a supported-version promise or production-r
 
 These runs were performed locally on 2026-12-28 on an Apple M4 host. The three-node test caused the 2 GiB Podman machine to stop the existing development MongoDB container during a later repeat. The container was restarted, became primary and healthy, and the complete local integration suite passed afterward. The failover script now checks for additional Podman memory before launching nodes.
 
-The recorded workflow and replication cases are small and isolated. Concurrent production workloads, failure-generated DLQ tasks and merge paths, interrupted and ambiguous commits under failover, database recovery under load, rolling upgrades, authorization and deployment topologies remain unverified. MongoDB visibility is not implemented; the tested server uses PostgreSQL visibility.
+Isolated test-only fault-injection runs verified namespace DLQ insertion and merge recovery, history DLQ V2 insertion and merge recovery with transition history enabled, and legacy history DLQ insertion and merge recovery with transition history disabled.
+
+The recorded workflow and replication cases are small and isolated. Concurrent production workloads, additional DLQ failure and merge scenarios, interrupted and ambiguous commits under failover, database recovery under load, rolling upgrades, authorization and deployment topologies remain unverified. MongoDB visibility is not implemented; the tested server uses PostgreSQL visibility.
 
 See [local development](local-development.md) for reproducible test commands and [the implementation plan](../IMPLEMENTATION_PLAN.md) for remaining work.
+
+In an isolated fault-injection run, forcing Temporal v1.33's legacy history DLQ while transition history was enabled produced a `SyncVersionedTransitionTask` that the server's legacy DLQ read handler rejected with an internal panic. This is a server-side legacy DLQ limitation observed in the pinned version, not a result for the default history DLQ V2, whose isolated failure-and-merge test passed. Do not select the legacy/transition-history combination on the basis of these tests.

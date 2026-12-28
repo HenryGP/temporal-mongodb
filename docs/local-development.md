@@ -256,4 +256,12 @@ With authorization to run two local Temporal clusters, the isolated namespace an
 scripts/test-temporal-replication.sh
 ```
 
-The script creates two temporary MongoDB databases and a memory-limited PostgreSQL container with separate visibility databases, starts the two servers on distinct localhost ports, runs the test including synthetic DLQ admin read and purge operations, and removes those temporary resources. The DLQ check does not simulate the failures that normally create those tasks. It requires the ports listed in the script to be free and sufficient host memory for both servers.
+The script creates two temporary MongoDB databases and a memory-limited PostgreSQL container with separate visibility databases, starts two servers on distinct localhost ports, and removes those temporary resources. It tests synthetic DLQ admin read and purge, then uses a separate test-only standby binary and scoped fault hooks to verify failure-generated namespace and default history DLQ V2 tasks and merge recovery. The normal server binary does not contain those hooks. It requires the ports listed in the script to be free and sufficient host memory for both servers.
+
+To test the legacy history DLQ, which also disables transition history for this isolated run, use:
+
+```sh
+TEMPORAL_TEST_DLQ_MODE=v1 scripts/test-temporal-replication.sh
+```
+
+The pinned Temporal v1.33 legacy DLQ read handler failed on a versioned-transition task when legacy DLQ was forced while transition history remained enabled. The default DLQ V2 failure-and-merge test passed separately.

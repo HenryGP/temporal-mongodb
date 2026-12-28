@@ -2,6 +2,9 @@
 # Starts two isolated Temporal clusters to test namespace and history replication.
 set -eu
 root=$(pwd)
+dlq_mode=${TEMPORAL_TEST_DLQ_MODE:-v2}
+case "$dlq_mode" in v1|v2) ;; *) echo "TEMPORAL_TEST_DLQ_MODE must be v1 or v2" >&2; exit 1 ;; esac
+export TEMPORAL_TEST_DLQ_MODE="$dlq_mode"
 task_tmp=$(mktemp -d "${TMPDIR:-/tmp}/temporal-replication-test.XXXXXX")
 suffix=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
 mongo_container=temporal-mongodb_mongodb_1
@@ -33,16 +36,20 @@ for port in 7233 7234 7235 7239 6933 6934 6935 6939 7243 7936 8000 8233 8234 823
 done
 GOWORK=off mise exec -- go build -o "$task_tmp/server" ./cmd/temporal-server
 GOWORK=off mise exec -- go build -o "$task_tmp/schema" ./cmd/temporal-mongodb
+GOWORK=off mise exec -- go build -tags test_dep -o "$task_tmp/testserver" ./integration/testserver
 mkdir "$task_tmp/toolmod"
 cp go.mod go.sum "$task_tmp/toolmod/"
 arch=$(podman info --format '{{.Host.Arch}}')
 server_dir=$(GOWORK=off mise exec -- go list -m -f '{{.Dir}}' go.temporal.io/server)
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOWORK=off mise exec -- go -C "$task_tmp/toolmod" build -mod=mod -o "$task_tmp/sql-tool" go.temporal.io/server/cmd/tools/sql
-python3 - "$root/config/development-mongodb.yaml" "$task_tmp" <<'PY'
+python3 - "$root/config/development-mongodb.yaml" "$task_tmp" "$dlq_mode" <<'PY'
 import pathlib, sys
 base = pathlib.Path(sys.argv[1]).read_text()
 out = pathlib.Path(sys.argv[2])
-(out / 'dynamic.yaml').write_text('system.clusterMetadataRefreshInterval:\n  - value: 1s\n')
+dynamic = 'system.clusterMetadataRefreshInterval:\n  - value: 1s\n'
+if sys.argv[3] == 'v1':
+    dynamic += 'history.enableHistoryReplicationDLQV2:\n  - value: false\nhistory.enableTransitionHistory:\n  - value: false\n'
+(out / 'dynamic.yaml').write_text(dynamic)
 for name, version, suffix in [('cluster-a', 1, 'a'), ('cluster-b', 2, 'b')]:
     text = base.replace('enableGlobalNamespace: false', 'enableGlobalNamespace: true').replace('failoverVersionIncrement: 10', 'failoverVersionIncrement: 100')
     text = text.replace('"active"', f'"{name}"').replace('    active:', f'    {name}:')
@@ -80,7 +87,8 @@ mongo_created=1
 "$task_tmp/schema" schema-init -database "$mongo_b"
 MONGODB_DATABASE="$mongo_a" "$task_tmp/server" -config-file "$task_tmp/a.yaml" >"$task_tmp/a.log" 2>&1 &
 pid_a=$!
-MONGODB_DATABASE="$mongo_b" "$task_tmp/server" -config-file "$task_tmp/b.yaml" >"$task_tmp/b.log" 2>&1 &
+export TEMPORAL_TEST_DLQ_NAMESPACE="mongodb-dlq-$suffix" TEMPORAL_TEST_DLQ_WORKFLOW="workflow-dlq-$suffix" TEMPORAL_TEST_DLQ_MARKER="$task_tmp/fault.marker"
+MONGODB_DATABASE="$mongo_b" "$task_tmp/testserver" -config-file "$task_tmp/b.yaml" >"$task_tmp/b.log" 2>&1 &
 pid_b=$!
 ready=0
 for attempt in $(seq 1 120); do
@@ -89,4 +97,6 @@ for attempt in $(seq 1 120); do
   sleep 1
 done
 [ "$ready" -eq 1 ] || { echo "Temporal clusters did not become ready" >&2; exit 1; }
-TEMPORAL_TEST_CLUSTER_A=127.0.0.1:7233 TEMPORAL_TEST_CLUSTER_B=127.0.0.1:8233 TEMPORAL_TEST_MONGO_DB_B="$mongo_b" GOWORK=off mise exec -- go test -tags server_integration -run '^TestServerReplication$' -count=1 -v -timeout 7m ./integration
+export TEMPORAL_TEST_CLUSTER_A=127.0.0.1:7233 TEMPORAL_TEST_CLUSTER_B=127.0.0.1:8233 TEMPORAL_TEST_MONGO_DB_B="$mongo_b"
+GOWORK=off mise exec -- go test -tags server_integration -run '^TestServerReplication$' -count=1 -v -timeout 7m ./integration
+GOWORK=off mise exec -- go test -tags server_integration -run '^TestServerZFailureGeneratedDLQs$' -count=1 -v -timeout 7m ./integration

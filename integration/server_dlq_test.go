@@ -57,7 +57,7 @@ func verifyServerDLQs(t *testing.T, ctx context.Context, address, database, name
 	execution, err := factory.NewExecutionStore()
 	require.NoError(t, err)
 	shard := common.WorkflowIDToHistoryShard(namespaceID, workflowID, 4)
-	const taskID int64 = 123456789
+	const taskID int64 = 1
 	require.NoError(t, execution.PutReplicationTaskToDLQ(ctx, &persistence.PutReplicationTaskToDLQRequest{ShardID: shard, SourceClusterName: "cluster-a", TaskInfo: &persistencespb.ReplicationTaskInfo{NamespaceId: namespaceID, WorkflowId: workflowID, RunId: runID, TaskType: enumsspb.TASK_TYPE_REPLICATION_HISTORY, TaskId: taskID, FirstEventId: firstEventID, NextEventId: nextEventID, Version: version}}))
 	historyRead, err := admin.GetDLQMessages(ctx, &adminservice.GetDLQMessagesRequest{Type: enumsspb.DEAD_LETTER_QUEUE_TYPE_REPLICATION, ShardId: shard, SourceCluster: "cluster-a", InclusiveEndMessageId: taskID, MaximumPageSize: 10})
 	require.NoError(t, err)

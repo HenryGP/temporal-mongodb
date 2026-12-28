@@ -17,13 +17,11 @@ import (
 	"go.temporal.io/server/common/primitives"
 )
 
-//nolint:unused // Used by the matching store under development.
 type userDataKey struct {
 	NamespaceID string `bson:"namespace_id"`
 	Queue       string `bson:"queue"`
 }
 
-//nolint:unused // Used by the matching store under development.
 type userDataDocument struct {
 	ID       userDataKey `bson:"_id"`
 	Version  int64       `bson:"version"`
@@ -32,7 +30,6 @@ type userDataDocument struct {
 	BuildIDs []string    `bson:"build_ids"`
 }
 
-//nolint:unused // Used by the matching store under development.
 func userNamespace(id string) (string, error) {
 	parsed, err := primitives.ParseUUID(id)
 	if err != nil {
@@ -41,7 +38,6 @@ func userNamespace(id string) (string, error) {
 	return primitives.UUIDString(parsed), nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) GetTaskQueueUserData(ctx context.Context, req *persistence.GetTaskQueueUserDataRequest) (*persistence.InternalGetTaskQueueUserDataResponse, error) {
 	if req == nil {
 		return nil, serviceerror.NewInvalidArgument("user data request is required")
@@ -61,7 +57,6 @@ func (s *matchingQueueRecords) GetTaskQueueUserData(ctx context.Context, req *pe
 	return &persistence.InternalGetTaskQueueUserDataResponse{Version: doc.Version, UserData: persistence.NewDataBlob(doc.Data, doc.Encoding)}, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) UpdateTaskQueueUserData(ctx context.Context, req *persistence.InternalUpdateTaskQueueUserDataRequest) error {
 	if req == nil {
 		return serviceerror.NewInvalidArgument("user data request is required")
@@ -163,7 +158,6 @@ func (s *matchingQueueRecords) UpdateTaskQueueUserData(ctx context.Context, req 
 	return nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) ListTaskQueueUserDataEntries(ctx context.Context, req *persistence.ListTaskQueueUserDataEntriesRequest) (*persistence.InternalListTaskQueueUserDataEntriesResponse, error) {
 	if req == nil || req.PageSize <= 0 {
 		return nil, serviceerror.NewInvalidArgument("positive page size is required")
@@ -205,7 +199,6 @@ func (s *matchingQueueRecords) ListTaskQueueUserDataEntries(ctx context.Context,
 	return resp, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) GetTaskQueuesByBuildId(ctx context.Context, req *persistence.GetTaskQueuesByBuildIdRequest) ([]string, error) {
 	if req == nil {
 		return nil, serviceerror.NewInvalidArgument("build ID request is required")
@@ -233,7 +226,6 @@ func (s *matchingQueueRecords) GetTaskQueuesByBuildId(ctx context.Context, req *
 	return queues, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) CountTaskQueuesByBuildId(ctx context.Context, req *persistence.CountTaskQueuesByBuildIdRequest) (int, error) {
 	if req == nil {
 		return 0, serviceerror.NewInvalidArgument("build ID request is required")

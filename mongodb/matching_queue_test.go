@@ -4,6 +4,7 @@ package mongodb
 
 import (
 	"context"
+	"math"
 	"os"
 	"testing"
 
@@ -11,8 +12,10 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	commonpb "go.temporal.io/api/common/v1"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/server/common/config"
 	"go.temporal.io/server/common/persistence"
 )
 
@@ -122,6 +125,18 @@ func TestMatchingTaskPersistence(t *testing.T) {
 	req := &persistence.InternalCreateTasksRequest{NamespaceID: namespace, TaskQueue: "queue", TaskType: enumspb.TASK_QUEUE_TYPE_WORKFLOW, RangeID: 1, Tasks: []*persistence.InternalCreateTask{{TaskId: 1, Task: blob}, {TaskId: 2, Task: blob}, {TaskId: 3, Task: blob}}}
 	_, err = store.CreateTasks(ctx, req)
 	require.NoError(t, err)
+	duplicate := *req
+	duplicate.Tasks = []*persistence.InternalCreateTask{{TaskId: 4, Task: blob}, {TaskId: 1, Task: blob}}
+	_, err = store.CreateTasks(ctx, &duplicate)
+	require.Error(t, err)
+	count, err := store.tasks.CountDocuments(ctx, bson.D{})
+	require.NoError(t, err)
+	require.EqualValues(t, 3, count)
+	var queue struct {
+		WriteFence int64 `bson:"write_fence"`
+	}
+	require.NoError(t, store.queues.FindOne(ctx, bson.D{}).Decode(&queue))
+	require.EqualValues(t, 1, queue.WriteFence)
 	stale := *req
 	stale.RangeID = 0
 	stale.Tasks = []*persistence.InternalCreateTask{{TaskId: 4, Task: blob}}
@@ -193,4 +208,65 @@ func TestMatchingUserDataTransactions(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Entries, 1)
 	require.Equal(t, "b", page.Entries[0].TaskQueue)
+}
+
+func TestMatchingFactorySchemaReadiness(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_matching_factory_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	factory := (&Factory{}).NewFactory(config.CustomDatastoreConfig{Name: "mongodb", IndexName: "test", Options: map[string]any{"uri": uri, "database": db.Name()}}, nil, "test", nil, nil, nil)
+	t.Cleanup(factory.Close)
+	_, err = factory.NewTaskStore()
+	require.ErrorContains(t, err, "matching schema is not ready")
+	require.NoError(t, InitializeSchema(ctx, db))
+	classic, err := factory.NewTaskStore()
+	require.NoError(t, err)
+	fair, err := factory.NewFairTaskStore()
+	require.NoError(t, err)
+	blob := persistence.NewDataBlob([]byte("data"), "Proto3")
+	create := &persistence.InternalCreateTaskQueueRequest{NamespaceID: "00000000-0000-0000-0000-000000000001", TaskQueue: "queue", TaskType: enumspb.TASK_QUEUE_TYPE_WORKFLOW, RangeID: 1, TaskQueueInfo: blob}
+	require.NoError(t, classic.CreateTaskQueue(ctx, create))
+	require.NoError(t, fair.CreateTaskQueue(ctx, create))
+	require.NoError(t, db.Collection("fair_matching_tasks").Indexes().DropOne(ctx, "fair_matching_task_order"))
+	_, err = factory.NewFairTaskStore()
+	require.ErrorContains(t, err, "fair_matching_task_order")
+	_, err = factory.NewTaskStore()
+	require.NoError(t, err)
+}
+
+func TestFairMatchingPaginationAtMaximumTaskID(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_fair_paging_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	require.NoError(t, InitializeSchema(ctx, db))
+	store := &fairMatchingRecords{&matchingQueueRecords{queues: db.Collection("fair_matching_queues"), tasks: db.Collection("fair_matching_tasks")}}
+	ns := "00000000-0000-0000-0000-000000000001"
+	first := persistence.NewDataBlob([]byte("first"), "Proto3")
+	second := persistence.NewDataBlob([]byte("second"), "Proto3")
+	require.NoError(t, store.CreateTaskQueue(ctx, &persistence.InternalCreateTaskQueueRequest{NamespaceID: ns, TaskQueue: "q", TaskType: enumspb.TASK_QUEUE_TYPE_WORKFLOW, RangeID: 1, TaskQueueInfo: first}))
+	_, err = store.CreateTasks(ctx, &persistence.InternalCreateTasksRequest{NamespaceID: ns, TaskQueue: "q", TaskType: enumspb.TASK_QUEUE_TYPE_WORKFLOW, RangeID: 1, Tasks: []*persistence.InternalCreateTask{{TaskPass: 1, TaskId: math.MaxInt64, Task: first}, {TaskPass: 2, TaskId: 1, Task: second}}})
+	require.NoError(t, err)
+	req := &persistence.GetTasksRequest{NamespaceID: ns, TaskQueue: "q", TaskType: enumspb.TASK_QUEUE_TYPE_WORKFLOW, InclusiveMinPass: 1, ExclusiveMaxTaskID: math.MaxInt64, PageSize: 1}
+	page, err := store.GetTasks(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, []*commonpb.DataBlob{first}, page.Tasks)
+	require.NotEmpty(t, page.NextPageToken)
+	req.NextPageToken = page.NextPageToken
+	page, err = store.GetTasks(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, []*commonpb.DataBlob{second}, page.Tasks)
 }

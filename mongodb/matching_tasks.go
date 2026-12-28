@@ -15,21 +15,18 @@ import (
 	"go.temporal.io/server/common/persistence"
 )
 
-//nolint:unused // Used by the matching store under development.
 type matchingTaskKey struct {
 	Queue    matchingQueueKey `bson:"queue"`
 	Subqueue int              `bson:"subqueue"`
 	ID       int64            `bson:"id"`
 }
 
-//nolint:unused // Used by the matching store under development.
 type matchingTaskDocument struct {
 	ID       matchingTaskKey `bson:"_id"`
 	Data     []byte          `bson:"data"`
 	Encoding string          `bson:"encoding"`
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) CreateTasks(ctx context.Context, req *persistence.InternalCreateTasksRequest) (*persistence.CreateTasksResponse, error) {
 	if req == nil {
 		return nil, serviceerror.NewInvalidArgument("task request is required")
@@ -82,7 +79,6 @@ func (s *matchingQueueRecords) CreateTasks(ctx context.Context, req *persistence
 	return &persistence.CreateTasksResponse{UpdatedMetadata: false}, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) GetTasks(ctx context.Context, req *persistence.GetTasksRequest) (*persistence.InternalGetTasksResponse, error) {
 	if req == nil || req.PageSize <= 0 {
 		return nil, serviceerror.NewInvalidArgument("positive page size is required")
@@ -135,7 +131,6 @@ func (s *matchingQueueRecords) GetTasks(ctx context.Context, req *persistence.Ge
 	return resp, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) CompleteTasksLessThan(ctx context.Context, req *persistence.CompleteTasksLessThanRequest) (int, error) {
 	if req == nil || req.Limit <= 0 {
 		return 0, serviceerror.NewInvalidArgument("positive task limit is required")

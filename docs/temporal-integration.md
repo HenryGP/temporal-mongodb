@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, Queue V2, and Nexus endpoint stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes a factory implementing Temporal's factory interfaces and creates a MongoDB driver client per factory. Initial shard, namespace, cluster metadata, classic and fair matching, Queue V2, and Nexus endpoint stores are implemented; other store constructors return errors. The executable currently initializes the schema marker. Compatibility is a target until the persistence suites and end-to-end workflows pass. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its factory to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. Initial visibility will use Temporal's PostgreSQL visibility store; MongoDB visibility is a separate future milestone.
 
@@ -141,3 +141,9 @@ The partial execution store is also exercised through a test-only adapter using 
 The upstream `TestCreate_Conflict` case passes through the test-only adapter, including Temporal’s expected `WorkflowConditionFailedError`. The full suite also requires execution operations that have not been implemented.
 
 Workflow execution deletion removes its execution and component records in one transaction. Current-execution deletion filters by run ID and archetype so a request for an older run does not delete the current one. Four Temporal v1.33 upstream deletion cases pass through the test-only adapter; the execution store remains unavailable through the factory.
+
+## Matching task stores
+
+The classic and fair matching stores use separate queue metadata and task collections. Classic tasks are ordered by task ID within a subqueue; fair tasks are ordered by pass and task ID. Task insertion obtains a conditional write on the queue range in the same transaction, so an ownership change conflicts with a stale writer. Fair task completion can also check the queue range. Versioned queue user data is shared between the two stores; each transaction updates user-data records and their build ID membership together.
+
+Schema initialization creates the matching collections and ordering and build ID indexes. Both factory constructors verify the required schema and transaction-capable topology. Temporal v1.33.0’s shared task queue metadata, classic task, fair task, and user-data suites pass locally through the factory. Operational failover, load testing and a full Temporal Server workflow remain separate milestones.

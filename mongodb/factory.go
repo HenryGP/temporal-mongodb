@@ -105,11 +105,32 @@ func (f *storeFactory) Close() {
 }
 
 func (f *storeFactory) NewTaskStore() (persistence.TaskStore, error) {
-	return nil, f.unavailable("task store")
+	return f.newMatchingStore(false)
 }
 
 func (f *storeFactory) NewFairTaskStore() (persistence.TaskStore, error) {
-	return nil, f.unavailable("fair task store")
+	return f.newMatchingStore(true)
+}
+
+func (f *storeFactory) newMatchingStore(fair bool) (persistence.TaskStore, error) {
+	if f.err != nil {
+		return nil, f.unavailable("task store")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := verifyMatchingSchema(ctx, f.database, fair); err != nil {
+		return nil, fmt.Errorf("matching schema is not ready: %w", err)
+	}
+	queueCollection, taskCollection := "matching_queues", "matching_tasks"
+	if fair {
+		queueCollection, taskCollection = "fair_matching_queues", "fair_matching_tasks"
+	}
+	opts := options.Collection().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())
+	store := &matchingQueueRecords{queues: f.database.Collection(queueCollection, opts), tasks: f.database.Collection(taskCollection, opts), userData: f.database.Collection("matching_user_data", opts)}
+	if fair {
+		return &fairMatchingRecords{matchingQueueRecords: store}, nil
+	}
+	return store, nil
 }
 
 func (f *storeFactory) NewShardStore() (persistence.ShardStore, error) {

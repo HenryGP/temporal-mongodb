@@ -13,14 +13,12 @@ import (
 	"go.temporal.io/server/common/primitives"
 )
 
-//nolint:unused // Used by the matching store under development.
 type matchingQueueKey struct {
 	NamespaceID string                `bson:"namespace_id"`
 	Name        string                `bson:"name"`
 	Type        enumspb.TaskQueueType `bson:"type"`
 }
 
-//nolint:unused // Used by the matching store under development.
 type matchingQueueDocument struct {
 	ID       matchingQueueKey `bson:"_id"`
 	RangeID  int64            `bson:"range_id"`
@@ -28,10 +26,8 @@ type matchingQueueDocument struct {
 	Encoding string           `bson:"encoding"`
 }
 
-//nolint:unused // Used by the matching store under development.
 type matchingQueueRecords struct{ queues, tasks, userData *mongo.Collection }
 
-//nolint:unused // Used by the matching store under development.
 func matchingQueueID(namespace, name string, kind enumspb.TaskQueueType) (matchingQueueKey, error) {
 	id, err := primitives.ParseUUID(namespace)
 	if err != nil {
@@ -40,7 +36,6 @@ func matchingQueueID(namespace, name string, kind enumspb.TaskQueueType) (matchi
 	return matchingQueueKey{NamespaceID: primitives.UUIDString(id), Name: name, Type: kind}, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) CreateTaskQueue(ctx context.Context, req *persistence.InternalCreateTaskQueueRequest) error {
 	if req == nil || req.TaskQueueInfo == nil {
 		return serviceerror.NewInvalidArgument("task queue information is required")
@@ -59,7 +54,6 @@ func (s *matchingQueueRecords) CreateTaskQueue(ctx context.Context, req *persist
 	return nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) GetTaskQueue(ctx context.Context, req *persistence.InternalGetTaskQueueRequest) (*persistence.InternalGetTaskQueueResponse, error) {
 	if req == nil {
 		return nil, serviceerror.NewInvalidArgument("task queue request is required")
@@ -79,7 +73,6 @@ func (s *matchingQueueRecords) GetTaskQueue(ctx context.Context, req *persistenc
 	return &persistence.InternalGetTaskQueueResponse{RangeID: doc.RangeID, TaskQueueInfo: persistence.NewDataBlob(doc.Data, doc.Encoding)}, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) UpdateTaskQueue(ctx context.Context, req *persistence.InternalUpdateTaskQueueRequest) (*persistence.UpdateTaskQueueResponse, error) {
 	if req == nil || req.TaskQueueInfo == nil {
 		return nil, serviceerror.NewInvalidArgument("task queue information is required")
@@ -100,7 +93,6 @@ func (s *matchingQueueRecords) UpdateTaskQueue(ctx context.Context, req *persist
 	return &persistence.UpdateTaskQueueResponse{}, nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) DeleteTaskQueue(ctx context.Context, req *persistence.DeleteTaskQueueRequest) error {
 	if req == nil || req.TaskQueue == nil {
 		return serviceerror.NewInvalidArgument("task queue key is required")
@@ -119,7 +111,6 @@ func (s *matchingQueueRecords) DeleteTaskQueue(ctx context.Context, req *persist
 	return nil
 }
 
-//nolint:unused // The matching store is not yet exposed by the factory.
 func (s *matchingQueueRecords) ListTaskQueue(ctx context.Context, req *persistence.ListTaskQueueRequest) (*persistence.InternalListTaskQueueResponse, error) {
 	if req == nil || req.PageSize <= 0 {
 		return nil, serviceerror.NewInvalidArgument("positive page size is required")
@@ -158,3 +149,11 @@ func (s *matchingQueueRecords) ListTaskQueue(ctx context.Context, req *persisten
 	}
 	return resp, nil
 }
+
+func (*matchingQueueRecords) Close()          {}
+func (*matchingQueueRecords) GetName() string { return "mongodb" }
+
+var (
+	_ persistence.TaskStore = (*matchingQueueRecords)(nil)
+	_ persistence.TaskStore = (*fairMatchingRecords)(nil)
+)

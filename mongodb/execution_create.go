@@ -3,7 +3,6 @@ package mongodb
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -109,7 +108,10 @@ func (s *executionRecords) CreateWorkflowExecution(ctx context.Context, req *per
 		if _, ok := errors.AsType[*serviceerror.InvalidArgument](err); ok {
 			return nil, err
 		}
-		return nil, serviceerror.NewUnavailable(fmt.Sprintf("CreateWorkflowExecution: %v", err))
+		if _, ok := errors.AsType[*serviceerror.Internal](err); ok {
+			return nil, err
+		}
+		return nil, serviceerror.NewUnavailablef("CreateWorkflowExecution: %v", err)
 	}
 	return &persistence.InternalCreateWorkflowExecutionResponse{}, nil
 }

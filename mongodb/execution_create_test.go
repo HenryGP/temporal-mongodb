@@ -77,6 +77,42 @@ func TestCreateWorkflowTransaction(t *testing.T) {
 	current, err = store.GetCurrentExecution(ctx, &persistence.GetCurrentExecutionRequest{ShardID: 1, NamespaceID: "ns", WorkflowID: "wf"})
 	require.NoError(t, err)
 	require.Equal(t, "run", current.RunID)
+	// A completed current run with a matching version can be replaced.
+	_, err = store.current.UpdateOne(ctx, bson.D{{Key: "_id", Value: currentExecutionKey{ShardID: 1, NamespaceID: "ns", WorkflowID: "wf"}}}, bson.D{{Key: "$set", Value: bson.D{{Key: "state", Value: enumsspb.WORKFLOW_EXECUTION_STATE_COMPLETED}, {Key: "last_write_version", Value: int64(42)}}}})
+	require.NoError(t, err)
+	req.Mode = persistence.CreateWorkflowModeUpdateCurrent
+	req.PreviousLastWriteVersion = 41
+	_, err = store.CreateWorkflowExecution(ctx, req)
+	require.ErrorAs(t, err, new(*persistence.CurrentWorkflowConditionFailedError))
+	req.PreviousLastWriteVersion = 42
+	req.NewWorkflowSnapshot.RunID = "run3"
+	req.NewWorkflowSnapshot.ExecutionState = &persistencespb.WorkflowExecutionState{RunId: "run3", State: enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING}
+	req.NewWorkflowSnapshot.ExecutionStateBlob, err = serialization.NewSerializer().WorkflowExecutionStateToBlob(req.NewWorkflowSnapshot.ExecutionState)
+	require.NoError(t, err)
+	_, err = store.CreateWorkflowExecution(ctx, req)
+	require.NoError(t, err)
+	current, err = store.GetCurrentExecution(ctx, &persistence.GetCurrentExecutionRequest{ShardID: 1, NamespaceID: "ns", WorkflowID: "wf"})
+	require.NoError(t, err)
+	require.Equal(t, "run3", current.RunID)
+	// Competing creates must not both install a current run.
+	raceResults := make(chan error, 2)
+	for _, runID := range []string{"race1", "race2"} {
+		raceState := &persistencespb.WorkflowExecutionState{RunId: runID, State: enumsspb.WORKFLOW_EXECUTION_STATE_RUNNING}
+		raceBlob, err := serialization.NewSerializer().WorkflowExecutionStateToBlob(raceState)
+		require.NoError(t, err)
+		raceReq := &persistence.InternalCreateWorkflowExecutionRequest{ShardID: 1, RangeID: 10, NewWorkflowSnapshot: persistence.InternalWorkflowSnapshot{NamespaceID: "ns", WorkflowID: "race", RunID: runID, ExecutionState: raceState, ExecutionStateBlob: raceBlob, ExecutionInfoBlob: info}}
+		go func() { _, err := store.CreateWorkflowExecution(ctx, raceReq); raceResults <- err }()
+	}
+	successes := 0
+	for range 2 {
+		err := <-raceResults
+		if err == nil {
+			successes++
+		} else {
+			require.ErrorAs(t, err, new(*persistence.CurrentWorkflowConditionFailedError))
+		}
+	}
+	require.Equal(t, 1, successes)
 	req.RangeID = 9
 	_, err = store.CreateWorkflowExecution(ctx, req)
 	require.ErrorAs(t, err, new(*persistence.ShardOwnershipLostError))

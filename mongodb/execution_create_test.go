@@ -285,7 +285,7 @@ func TestCreateWorkflowConditions(t *testing.T) {
 			require.NoError(t, err)
 			if tc.mode == persistence.CreateWorkflowModeBypassCurrent {
 				_, duplicateErr := store.CreateWorkflowExecution(ctx, req)
-				require.ErrorAs(t, duplicateErr, new(*persistence.ConditionFailedError))
+				require.ErrorAs(t, duplicateErr, new(*persistence.WorkflowConditionFailedError))
 				count, err := store.executions.CountDocuments(ctx, bson.D{{Key: "_id.workflow_id", Value: workflow}})
 				require.NoError(t, err)
 				require.EqualValues(t, 1, count)

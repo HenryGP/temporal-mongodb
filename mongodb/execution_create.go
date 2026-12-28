@@ -99,6 +99,9 @@ func (s *executionRecords) CreateWorkflowExecution(ctx context.Context, req *per
 		if _, ok := errors.AsType[*persistence.CurrentWorkflowConditionFailedError](err); ok {
 			return nil, err
 		}
+		if _, ok := errors.AsType[*persistence.WorkflowConditionFailedError](err); ok {
+			return nil, err
+		}
 		if _, ok := errors.AsType[*persistence.ConditionFailedError](err); ok {
 			return nil, err
 		}

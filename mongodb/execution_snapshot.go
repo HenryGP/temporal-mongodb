@@ -27,7 +27,7 @@ func (s *executionRecords) insertWorkflowSnapshot(ctx context.Context, shardID i
 	doc := executionDocument{ID: key, Info: toStoredBlob(snapshot.ExecutionInfoBlob), State: toStoredBlob(snapshot.ExecutionStateBlob), Checksum: toStoredBlob(snapshot.Checksum), NextEventID: snapshot.NextEventID, DBRecordVersion: snapshot.DBRecordVersion}
 	if _, err := s.executions.InsertOne(ctx, doc); err != nil {
 		if mongo.IsDuplicateKeyError(err) {
-			return &persistence.ConditionFailedError{Msg: "workflow execution already exists"}
+			return &persistence.WorkflowConditionFailedError{Msg: "workflow execution already exists"}
 		}
 		return err
 	}

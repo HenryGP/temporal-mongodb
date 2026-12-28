@@ -62,6 +62,7 @@ func TestUpstreamWorkflowCreation(t *testing.T) {
 		{"reuse CHASM", base.TestCreate_Reuse_CHASM},
 		{"reuse conflict", base.TestCreate_Reuse_CurrentConflict},
 		{"zombie", base.TestCreate_Zombie},
+		{"duplicate run conflict", base.TestCreate_Conflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) { base.SetT(t); base.SetupTest(); defer base.TearDownTest(); tc.run() })
 	}

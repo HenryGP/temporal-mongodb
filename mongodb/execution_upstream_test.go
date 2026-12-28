@@ -33,6 +33,7 @@ func (s *creationTestStore) UpdateWorkflowExecution(ctx context.Context, req *pe
 func (s *creationTestStore) SetWorkflowExecution(ctx context.Context, req *persistence.InternalSetWorkflowExecutionRequest) error {
 	return s.records.SetWorkflowExecution(ctx, req)
 }
+
 func (s *creationTestStore) ConflictResolveWorkflowExecution(ctx context.Context, req *persistence.InternalConflictResolveWorkflowExecutionRequest) error {
 	return s.records.ConflictResolveWorkflowExecution(ctx, req)
 }

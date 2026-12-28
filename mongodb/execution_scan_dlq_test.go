@@ -7,8 +7,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	enumsspb "go.temporal.io/server/api/enums/v1"
 	persistencespb "go.temporal.io/server/api/persistence/v1"
+	"go.temporal.io/server/common/log"
 	"go.temporal.io/server/common/persistence"
+	"go.temporal.io/server/common/persistence/serialization"
 	"go.temporal.io/server/service/history/tasks"
 )
 
@@ -63,6 +66,31 @@ func TestExecutionScanAndReplicationDLQ(t *testing.T) {
 	require.EqualValues(t, 2, count)
 	require.NoError(t, s.DeleteReplicationTaskFromDLQ(ctx, &persistence.DeleteReplicationTaskFromDLQRequest{SourceClusterName: "cluster", CompleteHistoryTaskRequest: persistence.CompleteHistoryTaskRequest{ShardID: 1, TaskKey: tasks.NewImmediateKey(4)}}))
 	empty, err = s.IsReplicationDLQEmpty(ctx, get)
+	require.NoError(t, err)
+	require.True(t, empty)
+}
+
+func TestReplicationDLQThroughExecutionManager(t *testing.T) {
+	_, store := executionSuiteStores(t)
+	serializer := serialization.NewSerializer()
+	manager := persistence.NewExecutionManager(store, serializer, nil, log.NewNoopLogger(), func() int { return 4 * 1024 * 1024 }, func() bool { return false })
+	ctx := t.Context()
+	info := &persistencespb.ReplicationTaskInfo{NamespaceId: "ns", WorkflowId: "wf", RunId: "run", TaskType: enumsspb.TASK_TYPE_REPLICATION_HISTORY, TaskId: 12, FirstEventId: 3, NextEventId: 5, Version: 7}
+	require.NoError(t, manager.PutReplicationTaskToDLQ(ctx, &persistence.PutReplicationTaskToDLQRequest{ShardID: 1, SourceClusterName: "cluster", TaskInfo: info}))
+	req := &persistence.GetReplicationTasksFromDLQRequest{SourceClusterName: "cluster", GetHistoryTasksRequest: persistence.GetHistoryTasksRequest{ShardID: 1, TaskCategory: tasks.CategoryReplication, BatchSize: 10, InclusiveMinTaskKey: tasks.NewImmediateKey(0), ExclusiveMaxTaskKey: tasks.NewImmediateKey(20)}}
+	response, err := manager.GetReplicationTasksFromDLQ(ctx, req)
+	require.NoError(t, err)
+	require.Len(t, response.Tasks, 1)
+	task, ok := response.Tasks[0].(*tasks.HistoryReplicationTask)
+	require.True(t, ok)
+	require.EqualValues(t, 12, task.GetTaskID())
+	require.Equal(t, "ns", task.NamespaceID)
+	require.Equal(t, "wf", task.WorkflowID)
+	require.EqualValues(t, 3, task.FirstEventID)
+	require.EqualValues(t, 5, task.NextEventID)
+	require.EqualValues(t, 7, task.Version)
+	require.NoError(t, manager.RangeDeleteReplicationTaskFromDLQ(ctx, &persistence.RangeDeleteReplicationTaskFromDLQRequest{SourceClusterName: "cluster", RangeCompleteHistoryTasksRequest: persistence.RangeCompleteHistoryTasksRequest{ShardID: 1, InclusiveMinTaskKey: tasks.NewImmediateKey(0), ExclusiveMaxTaskKey: tasks.NewImmediateKey(20)}}))
+	empty, err := manager.IsReplicationDLQEmpty(ctx, req)
 	require.NoError(t, err)
 	require.True(t, empty)
 }

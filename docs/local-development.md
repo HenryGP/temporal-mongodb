@@ -125,7 +125,7 @@ GOWORK=off mise exec -- go run ./cmd/temporal-mongodb schema-init -database temp
 
 This creates the required indexes and metadata and upgrades the version-0 scaffold to schema version 1. It is safe to repeat: the marker advances only after the idempotent steps succeed, so an interrupted upgrade can be retried. It rejects unknown versions and refuses to recreate a missing counter when namespace records already exist. The shard collection is created when first written and uses MongoDB's default `_id` index. Choose the database carefully; the command writes to it. Do not put credentials in checked-in configuration or shell history.
 
-Stop version-0 writers before upgrading: older binaries reject version 1, and rolling compatibility has not been verified. Back up the database before upgrading. There is no automatic downgrade; restore a consistent backup to return to the previous version. For an interrupted upgrade, correct the reported error and rerun schema initialization before starting writers.
+Stop all version-0 writers before upgrading: older version-checking constructors reject version 1, but not every old store checks the marker. Rolling compatibility has not been verified. Back up the database before upgrading. There is no automatic downgrade; restore a consistent backup to return to the previous version. For an interrupted upgrade, correct the reported error and rerun schema initialization before starting writers.
 
 To run the MongoDB integration tests against the local development server:
 
@@ -197,7 +197,7 @@ These schema commands write to the specified PostgreSQL database; check the targ
 GOWORK=off mise exec -- go build -o /tmp/temporal-mongodb-server ./cmd/temporal-server
 ```
 
-Once explicitly authorized to run Temporal, use the built binary with `-config-file config/development-mongodb.yaml`. Server startup, workflow behavior, PostgreSQL visibility interoperability, and restart recovery have not yet been verified.
+Once explicitly authorized to run Temporal, use the built binary with `-config-file config/development-mongodb.yaml`. An isolated local smoke run has verified server startup, selected workflow behavior, a PostgreSQL visibility query, and one restart recovery scenario. Broader workflows, replication, failures, and operations remain to be tested.
 
 Run all store-level upstream suites and focused checks against the replica set with:
 
@@ -241,3 +241,19 @@ scripts/test-podman-postgres-visibility.sh
 ```
 
 This builds the pinned Temporal SQL tool in a temporary directory, creates a memory-limited PostgreSQL 16 container, installs the visibility schema, and removes that container and its temporary data. The check passed with PostgreSQL 16.16; it does not exercise server visibility operations.
+
+With authorization to start a local Temporal Server, the isolated smoke and restart-recovery checks can be run with:
+
+```sh
+scripts/test-temporal-integration.sh
+```
+
+The script requires the local Podman MongoDB replica set and unused localhost ports from the sample configuration. It creates a unique temporary MongoDB database and a memory-limited PostgreSQL container, installs the pinned visibility schema, starts the server, runs the checks, restarts the server for recovery verification, and removes its temporary resources. It does not push code or modify the development database.
+
+With authorization to run two local Temporal clusters, the isolated namespace and workflow-history replication and failover check can be run with:
+
+```sh
+scripts/test-temporal-replication.sh
+```
+
+The script creates two temporary MongoDB databases and a memory-limited PostgreSQL container with separate visibility databases, starts the two servers on distinct localhost ports, runs the test including synthetic DLQ admin read and purge operations, and removes those temporary resources. The DLQ check does not simulate the failures that normally create those tasks. It requires the ports listed in the script to be free and sufficient host memory for both servers.

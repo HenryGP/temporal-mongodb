@@ -2,7 +2,7 @@
 
 This project is a separate Go module that implements Temporal Server persistence interfaces using MongoDB. Its compatibility target is **Temporal Server v1.33.0 and Go 1.27.5**. The Temporal custom datastore interface is experimental; the pin is a development target, not a released compatibility guarantee.
 
-The schema command initializes and upgrades MongoDB indexes and metadata. The factory exposes shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queue, Queue V2, and Nexus endpoint stores. A separate custom Temporal Server entry point and local PostgreSQL visibility configuration are available, but server startup and workflow behavior remain unverified. MongoDB visibility is a separate milestone.
+The schema command initializes and upgrades MongoDB indexes and metadata. The factory exposes shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queue, Queue V2, and Nexus endpoint stores. A separate custom Temporal Server entry point and local PostgreSQL visibility configuration are available. An isolated local server run has exercised selected workflow and visibility behavior, including recovery across a server restart. MongoDB visibility is a separate milestone.
 
 Statuses describe the scope implemented and verified so far. Mark a milestone complete only when all of its deliverables are implemented and verified. Passing individual persistence suites is not a production-readiness claim.
 
@@ -10,12 +10,12 @@ Statuses describe the scope implemented and verified so far. Mark a milestone co
 
 ### 1. Module, compatibility, and server entry point — In progress
 
-The independent Go module, pinned Temporal and Go versions, local tooling, CI scaffolding, and a custom server entry point exist. The server binary builds and its MongoDB/PostgreSQL configuration parses. The pinned visibility schema installs on an isolated PostgreSQL 16.16 instance; server startup and visibility behavior remain unverified.
+The independent Go module, pinned Temporal and Go versions, local tooling, CI scaffolding, and a custom server entry point exist. The server binary builds and its MongoDB/PostgreSQL configuration parses. The pinned visibility schema installs on PostgreSQL 16.16; an isolated server run started successfully and completed a visibility-backed workflow smoke test and restart recovery.
 
 Remaining:
 
-- Verify the custom Temporal Server entry point and PostgreSQL visibility configuration with an authorized running server.
-- Establish and publish a compatibility matrix for Temporal, Go, MongoDB, and visibility versions, backed by test results.
+- Extend server configuration, authorization, security and deployment validation beyond the local smoke test.
+- Expand the [development compatibility record](docs/compatibility.md) to additional versions and deployment configurations as results become available.
 - Confirm upgrades across the experimental custom persistence interface and document configuration and deployment.
 
 ### 2. MongoDB connection and schema management — In progress
@@ -74,14 +74,14 @@ Remaining:
 
 ### 8. Persistence conformance and workflows — In progress
 
-Temporal's shared history, execution mutable-state, history-task, shard, namespace, cluster metadata, matching, legacy queue, Queue V2 and Nexus suites pass through the factory, with backend-specific cases excluded where applicable. These results validate specific interfaces and do not establish end-to-end server compatibility.
+Temporal's shared history, execution mutable-state, history-task, shard, namespace, cluster metadata, matching, legacy queue, Queue V2 and Nexus suites pass through the factory, with backend-specific cases excluded where applicable. An isolated custom server with MongoDB core persistence and PostgreSQL visibility passed workflow completion, an activity retry, timer, signal, continue-as-new, workflow failure, visibility query, and recovery after a server restart. A separate two-cluster test replicated a global namespace and workflow histories, failed the namespace over, resumed a waiting workflow on the second cluster, and observed completion replicate back to the first. The same test injected known namespace and history tasks into the standby DLQs and verified server admin read and purge operations. These results do not establish production readiness.
 
 Remaining:
 
 - Expand failure and concurrency coverage beyond upstream store suites, and track exact versions and results.
-- Once the complete execution store and custom server are ready, test workflow starts and completions, activities, timers, signals, continue-as-new, failures, retries and restart recovery.
-- Exercise namespace replication and both relevant DLQ paths across their intended workflows.
-- Run a Temporal Server only when authorized; current development and store-level tests do not require starting one.
+- Expand end-to-end workflows and recovery coverage beyond the initial smoke and restart cases, including larger histories, multiple workers and interrupted operations.
+- Expand namespace and history replication scenarios and exercise failure-generated DLQ tasks and merge/recovery through their intended workflows.
+- Run additional Temporal Server tests only when authorized; store-level tests do not require starting one.
 
 ### 9. Operational validation — In progress
 
@@ -108,7 +108,7 @@ Remaining:
 
 1. Expand concurrency, failure, migration and recovery coverage across the factory stores.
 2. Complete failover, load, backup/restore and rolling-upgrade validation; publish reproducible compatibility results and operational guidance.
-3. When authorized to run Temporal Server, verify the custom entry point, PostgreSQL visibility, end-to-end workflows and replication.
+3. Expand authorized server-level workflow and replication testing, including failure recovery and both DLQ paths.
 4. Design and implement MongoDB visibility if it is required for the intended release.
 
 ## Engineering principles
@@ -119,4 +119,4 @@ Reuse applicable upstream persistence test suites and retain license notices for
 
 ## Recorded local test environment
 
-On 2026-12-28, store-level suites were run with Temporal Server module v1.33.0, Go 1.27.5, MongoDB 8.0.40 and a single-node Podman replica set. The custom server binary and local configuration build and parse. The pinned PostgreSQL visibility schema was installed on an isolated PostgreSQL 16.16 container; neither a Temporal Server nor server visibility workflows were run. This is a development test record, not a supported-version matrix or production-readiness claim.
+On 2026-12-28, store-level suites were run with Temporal Server module v1.33.0, Go 1.27.5, MongoDB 8.0.40 and a single-node Podman replica set. The custom server binary and local configuration build and parse. The pinned PostgreSQL visibility schema was installed on PostgreSQL 16.16, and the isolated server smoke, restart recovery, two-cluster namespace failover, bidirectional history replication, and synthetic DLQ admin read/purge checks passed with MongoDB 8.0.40 and PostgreSQL visibility. This is a development test record, not a supported-version matrix or production-readiness claim.

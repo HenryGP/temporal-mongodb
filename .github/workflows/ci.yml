@@ -31,6 +31,6 @@ jobs:
       - name: Test
         env:
           GOWORK: "off"
-        run: go test ./...
+        run: go test -tags 'test_dep integration server_integration' ./...
       - name: Build container
         run: docker build -t temporal-mongodb:ci .

@@ -1,0 +1,68 @@
+//go:build integration
+
+package mongodb
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.temporal.io/server/common/log"
+	"go.temporal.io/server/common/persistence"
+	"go.temporal.io/server/common/persistence/serialization"
+	persistencetests "go.temporal.io/server/common/persistence/tests"
+)
+
+type creationTestStore struct {
+	*historyTestStore
+	records *executionRecords
+}
+
+func (s *creationTestStore) CreateWorkflowExecution(ctx context.Context, req *persistence.InternalCreateWorkflowExecutionRequest) (*persistence.InternalCreateWorkflowExecutionResponse, error) {
+	return s.records.CreateWorkflowExecution(ctx, req)
+}
+
+func (s *creationTestStore) GetWorkflowExecution(ctx context.Context, req *persistence.GetWorkflowExecutionRequest) (*persistence.InternalGetWorkflowExecutionResponse, error) {
+	return s.records.GetWorkflowExecution(ctx, req)
+}
+
+func (s *creationTestStore) GetCurrentExecution(ctx context.Context, req *persistence.GetCurrentExecutionRequest) (*persistence.InternalGetCurrentExecutionResponse, error) {
+	return s.records.GetCurrentExecution(ctx, req)
+}
+
+func TestUpstreamWorkflowCreation(t *testing.T) {
+	uri := os.Getenv("MONGODB_TEST_URI")
+	if uri == "" {
+		t.Skip("MONGODB_TEST_URI is not set")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.Background())) })
+	db := client.Database("temporal_creation_upstream_" + bson.NewObjectID().Hex())
+	t.Cleanup(func() { require.NoError(t, db.Drop(context.Background())) })
+	require.NoError(t, InitializeSchema(ctx, db))
+	serializer := serialization.NewSerializer()
+	history := &historyRecords{nodes: db.Collection("history_nodes"), branches: db.Collection("history_branches"), branchUtil: persistence.NewHistoryBranchUtil(serializer)}
+	records := &executionRecords{current: db.Collection("current_executions"), executions: db.Collection("workflow_executions"), components: db.Collection("execution_components"), history: history, historyTasks: &historyTaskRecords{shards: db.Collection("shards"), tasks: db.Collection("history_tasks")}}
+	store := &creationTestStore{historyTestStore: &historyTestStore{history: history}, records: records}
+	base := persistencetests.NewExecutionMutableStateSuite(t, &shardStore{collection: db.Collection("shards")}, store, serializer, log.NewNoopLogger())
+	for _, tc := range []struct {
+		name string
+		run  func()
+	}{
+		{"brand new", base.TestCreate_BrandNew},
+		{"brand new CHASM", base.TestCreate_BrandNew_CHASM},
+		{"current conflict", base.TestCreate_BrandNew_CurrentConflict},
+		{"reuse", base.TestCreate_Reuse},
+		{"reuse CHASM", base.TestCreate_Reuse_CHASM},
+		{"reuse conflict", base.TestCreate_Reuse_CurrentConflict},
+		{"zombie", base.TestCreate_Zombie},
+	} {
+		t.Run(tc.name, func(t *testing.T) { base.SetT(t); base.SetupTest(); defer base.TearDownTest(); tc.run() })
+	}
+}

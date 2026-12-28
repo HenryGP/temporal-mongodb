@@ -200,6 +200,13 @@ func (s *visibilityStore) replaceVisibilityRecord(ctx context.Context, record *v
 	}
 	_, err = s.collection.InsertOne(ctx, record)
 	if mongo.IsDuplicateKeyError(err) {
+		// A concurrent writer may have inserted this run after ReplaceOne found
+		// no document. Retry the version-guarded replacement so a newer write is
+		// not lost behind the unique namespace/run index.
+		_, retryErr := s.collection.ReplaceOne(ctx, filter, record)
+		if retryErr != nil {
+			return visibilityStoreError(operation, retryErr)
+		}
 		return nil
 	}
 	if err != nil {
@@ -712,24 +719,33 @@ func (mongoVisibilityQueryConverter) ConvertKeywordListComparisonExpr(operator s
 }
 
 func (mongoVisibilityQueryConverter) ConvertTextComparisonExpr(operator string, column *query.SAColumn, value any) (bson.M, error) {
+	if operator != sqlparser.EqualStr && operator != sqlparser.NotEqualStr {
+		return nil, query.NewOperatorNotSupportedError(column.Alias, column.ValueType, operator)
+	}
 	text, ok := value.(string)
 	if !ok {
 		return nil, query.NewConverterError("%s: text comparison requires a string", query.InvalidExpressionErrMessage)
 	}
-	tokens := query.TokenizeTextQueryString(text)
+	tokens := make([]string, 0)
+	for _, phrase := range query.TokenizeTextQueryString(text) {
+		tokens = append(tokens, textTermPattern.FindAllString(phrase, -1)...)
+	}
 	if len(tokens) == 0 {
 		return nil, query.NewConverterError("%s: text query contains no tokens", query.InvalidExpressionErrMessage)
 	}
 	field := visibilityFieldPath(column)
 	terms := make(bson.A, 0, len(tokens))
 	for _, token := range tokens {
-		terms = append(terms, bson.M{field: bson.M{"$regex": regexp.QuoteMeta(token), "$options": "i"}})
+		pattern := `(?:^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(token) + `(?:$|[^\p{L}\p{N}_])`
+		terms = append(terms, bson.M{field: bson.M{"$regex": pattern, "$options": "i"}})
 	}
 	if operator == sqlparser.NotEqualStr {
 		return bson.M{"$nor": terms}, nil
 	}
 	return bson.M{"$or": terms}, nil
 }
+
+var textTermPattern = regexp.MustCompile(`[\p{L}\p{N}_]+`)
 
 func (mongoVisibilityQueryConverter) ConvertRangeExpr(operator string, column *query.SAColumn, from, to any) (bson.M, error) {
 	from, err := mongoSearchAttributeValue(column, from)

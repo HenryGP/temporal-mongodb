@@ -96,12 +96,11 @@ Remaining:
 
 ### 10. MongoDB visibility — In progress
 
-MongoDB visibility is implemented and wired through Temporal's `VisibilityStoreFactory` in the custom server. Visibility records, typed search attributes, filtering, listing, keyset pagination, counts, grouping, and admin list/count operations use a MongoDB collection. Schema initialization creates the unique execution, ordered listing, and wildcard search-attribute indexes. MongoDB visibility passes focused integration tests and isolated Temporal Server workflow, restart, replication, and DLQ checks. PostgreSQL visibility remains only in the earlier recorded test run; the current local configuration and scripts use MongoDB for all persistence.
+MongoDB visibility is implemented and wired through Temporal's `VisibilityStoreFactory` in the custom server. Visibility records, typed search attributes, filtering, listing, keyset pagination, counts, grouping, admin list/count, and CHASM list/count operations use a MongoDB collection. Schema initialization creates the unique execution, ordered listing, and wildcard search-attribute indexes. Repeated Podman integration tests cover keyword and keyword-list operators, analyzed text matching, datetime, numeric and boolean comparisons, custom and mapped attributes, null checks, system fields, pagination during concurrent inserts, concurrent version-conditional upserts, grouped counts, admin queries, and CHASM queries. PostgreSQL visibility remains only in the earlier recorded test run; the current local configuration and scripts use MongoDB for all persistence.
 
 Remaining:
 
-- Expand visibility query conformance coverage across keyword, keyword-list, text, datetime, numeric, boolean and custom search attributes, plus CHASM and admin operations.
-- Measure visibility query plans, index growth, pagination consistency, and throughput with representative data sizes.
+- Measure visibility query plans, index growth, and throughput with representative data sizes.
 - Validate visibility behavior during failover, rolling upgrades, and concurrent writes before declaring it production-ready.
 
 ## Recommended remaining sequence
@@ -109,7 +108,7 @@ Remaining:
 1. Expand concurrency, failure, migration and recovery coverage across the factory stores.
 2. Complete failover, load, backup/restore and rolling-upgrade validation; publish reproducible compatibility results and operational guidance.
 3. Expand authorized server-level workflow and replication testing, including failure recovery and both DLQ paths.
-4. Expand MongoDB visibility conformance and operational validation across query types, CHASM, failover, upgrade and representative workloads.
+4. Measure MongoDB visibility query plans, index growth, and representative throughput; validate failover and rolling upgrades.
 
 ## Engineering principles
 
@@ -119,4 +118,4 @@ Reuse applicable upstream persistence test suites and retain license notices for
 
 ## Recorded local test environment
 
-On 2026-12-28, store-level suites were run with Temporal Server module v1.33.0, Go 1.27.5, MongoDB 8.0.40 and a single-node Podman replica set. The custom server binary and MongoDB-only configuration build and parse. A MongoDB-only isolated server smoke passed workflow completion/failure, visibility queries, and restart recovery. A separate two-cluster run passed namespace failover, bidirectional history replication, synthetic DLQ admin read/purge, and failure-generated namespace and history DLQ merge/recovery. The earlier PostgreSQL visibility smoke is retained in the compatibility record as a historical test. These are development results, not a supported-version matrix or production-readiness claim.
+On 2026-12-28, store-level suites were run with Temporal Server module v1.33.0, Go 1.27.5, MongoDB 8.0.40 and a single-node Podman replica set. The custom server binary and MongoDB-only configuration build and parse. A MongoDB-only isolated server smoke passed workflow completion/failure, visibility queries, and restart recovery. A separate two-cluster run passed namespace failover, bidirectional history replication, synthetic DLQ admin read/purge, and failure-generated namespace and history DLQ merge/recovery. Visibility query conformance tests passed five repeated runs against the replica set, including concurrent pagination inserts and version-conditional upserts. The earlier PostgreSQL visibility smoke is retained in the compatibility record as a historical test. These are development results, not a supported-version matrix or production-readiness claim.

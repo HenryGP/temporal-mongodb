@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes Temporal's core persistence and visibility factory interfaces. Shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queues, Queue V2, Nexus endpoint, and workflow visibility stores are available. The schema command initializes and upgrades MongoDB indexes and metadata; a separate custom Temporal Server entry point is available. Factory-backed persistence suites and isolated MongoDB-only workflow, restart, visibility, replication, and DLQ tests pass. Broader query conformance and operational testing remain. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
+This document records the integration design for Temporal Server **v1.33.0**. The `mongodb` package exposes Temporal's core persistence and visibility factory interfaces. Shard, namespace, cluster metadata, execution and history, classic and fair matching, legacy queues, Queue V2, Nexus endpoint, and workflow visibility stores are available. The schema command initializes and upgrades MongoDB indexes and metadata; a separate custom Temporal Server entry point is available. Factory-backed persistence suites, MongoDB visibility query conformance, and isolated MongoDB-only workflow, restart, replication, and DLQ tests pass. Visibility query plan and workload testing, failover, and upgrade validation remain. Temporal labels its custom datastore server option experimental; review the interfaces whenever the pinned server version changes.
 
 The plugin is a separate Go module. A custom Temporal Server binary must compile it in and pass its persistence and visibility factories to the server. Installing this module or editing YAML alone cannot add MongoDB to the standard Temporal Server binary. The local custom server now uses MongoDB for both core persistence and visibility.
 
@@ -106,7 +106,7 @@ Queue metadata and messages use `queues_v2` and `queue_v2_messages`. Enqueue inc
 
 The example URI is for a server process running on the host with the project's single-node Podman replica set. The replica set advertises the container hostname `mongodb`, which the host may not resolve. `directConnection=true` directs the driver to the published host port; a deployed replica set should instead advertise addresses reachable by its clients and use an appropriate discovery URI.
 
-Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility implements that factory and supports the Temporal v1.33 store interface, typed search attributes, filters, counts, grouping, and keyset pagination. Schema initialization prepares a unique namespace/run index, the default listing-order index, and a wildcard index for custom search attributes. Focused integration and server tests pass; broad query conformance, load, and failover validation remain.
+Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreFactory` for a custom visibility backend. MongoDB visibility implements that factory and supports the Temporal v1.33 store interface, typed search attributes, filters, counts, grouping, keyset pagination, admin queries, and CHASM queries. Focused Podman integration tests cover all search attribute types, null and system fields, concurrent upserts, and pagination during concurrent insert. Schema initialization prepares a unique namespace/run index, the default listing-order index, and a wildcard index for custom search attributes. Query plan, representative load, failover, and upgrade validation remain.
 
 ## Delivery sequence
 
@@ -114,7 +114,7 @@ Temporal has a separate `VisibilityStoreFactory` and `WithCustomVisibilityStoreF
 2. Build the custom server entry point and load configuration with MongoDB core persistence and visibility.
 3. Implement each store in the order in the [implementation plan](../IMPLEMENTATION_PLAN.md), with interface assertions and focused behavior checks.
 4. Run Temporal's applicable persistence suites, then exercise complete workflows, restarts, concurrency, failures, and database failover before claiming compatibility.
-5. Expand visibility query conformance and test CHASM, admin queries, failover, and representative index growth.
+5. Measure visibility query plans, representative index growth and throughput, and validate failover and rolling upgrades.
 6. Record tested Temporal and MongoDB versions and repeat the interface and behavior review on every Temporal upgrade.
 
 ## Upstream references

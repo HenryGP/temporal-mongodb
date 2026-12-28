@@ -197,6 +197,15 @@ MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=tru
   GOWORK=off mise exec -- go test -tags 'test_dep integration' -count=1 ./...
 ```
 
+Run the MongoDB visibility query-conformance tests repeatedly against the same Podman replica set with:
+
+```sh
+MONGODB_TEST_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
+  GOWORK=off mise exec -- go test -tags integration -run '^TestMongoVisibility' -count=5 ./mongodb
+```
+
+These tests cover supported search-attribute types and operators, mapped custom attributes, missing values, system fields, counts and grouping, admin and CHASM visibility, malformed queries and tokens, concurrent pagination inserts, and concurrent conditional updates.
+
 The isolated primary failover check uses three temporary Podman MongoDB containers and a separate replica set. It steps down that set's primary, checks a workflow mutation and shard fencing after election, then removes only its own containers and network. It does not use or remove the development database volume. It requires at least 4 GiB assigned to the Podman machine; the script checks this before creating containers:
 
 ```sh

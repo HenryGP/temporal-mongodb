@@ -192,5 +192,9 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 			return fmt.Errorf("create %s index: %w", spec.name, err)
 		}
 	}
+	matchingTasksIndex := mongo.IndexModel{Keys: bson.D{{Key: "_id.queue", Value: 1}, {Key: "_id.subqueue", Value: 1}, {Key: "_id.id", Value: 1}}, Options: options.Index().SetName("matching_task_order")}
+	if _, err := database.Collection("matching_tasks", collectionOptions).Indexes().CreateOne(ctx, matchingTasksIndex); err != nil {
+		return fmt.Errorf("create matching task index: %w", err)
+	}
 	return nil
 }

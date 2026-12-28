@@ -29,7 +29,7 @@ type matchingQueueDocument struct {
 }
 
 //nolint:unused // Used by the matching store under development.
-type matchingQueueRecords struct{ queues *mongo.Collection }
+type matchingQueueRecords struct{ queues, tasks *mongo.Collection }
 
 //nolint:unused // Used by the matching store under development.
 func matchingQueueID(namespace, name string, kind enumspb.TaskQueueType) (matchingQueueKey, error) {

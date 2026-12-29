@@ -45,6 +45,7 @@ services:
       grpcPort: 7233
       membershipPort: 6933
       bindOnLocalHost: {{ default "true" (env "TEMPORAL_FRONTEND_BIND_ON_LOCALHOST") }}
+      bindOnIP: {{ default "" (env "TEMPORAL_FRONTEND_BIND_IP") | quote }}
       httpPort: 7243
 
   matching:

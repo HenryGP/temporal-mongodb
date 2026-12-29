@@ -275,7 +275,7 @@ START_LOCAL_MONGODB=0 MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0' \
 
 On startup, the custom server checks the namespace store after its frontend becomes available. It waits up to one minute for the frontend. If it finds no user namespaces (the internal `temporal-system` namespace does not count), it registers `default` with three days of workflow retention. If any user namespace already exists, startup leaves the namespace store unchanged. This means existing databases do not get a new `default` namespace added automatically.
 
-The Podman UI container connects to the host server through `host.containers.internal:7233`. To allow that connection, `make dev-server` binds the frontend gRPC port beyond loopback; the UI's browser port is published only on `127.0.0.1:8080`. This is a local development configuration.
+The Podman UI container connects to the host server through `host.containers.internal:7233`. To allow that connection while keeping Temporal's local service calls on `127.0.0.1:7233` working, `make dev-server` binds the frontend gRPC listener to `0.0.0.0`. The UI's browser port is published only on `127.0.0.1:8080`. This is a local development configuration.
 
 The default service set starts frontend, history, matching, and worker services. The frontend gRPC endpoint is `127.0.0.1:7233`. The standard Temporal Server binary does not load this plugin from YAML, so this workflow builds and runs the custom entry point.
 

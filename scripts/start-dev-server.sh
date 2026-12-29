@@ -9,6 +9,7 @@ server_binary="${TEMPORAL_SERVER_BINARY:-$repo_dir/.bin/temporal-server-mongodb}
 export MONGODB_URI="$mongodb_uri"
 export MONGODB_DATABASE="$mongodb_database"
 export TEMPORAL_FRONTEND_BIND_ON_LOCALHOST="${TEMPORAL_FRONTEND_BIND_ON_LOCALHOST:-false}"
+export TEMPORAL_FRONTEND_BIND_IP="${TEMPORAL_FRONTEND_BIND_IP:-0.0.0.0}"
 mkdir -p "$(dirname -- "$server_binary")"
 
 if [[ "${START_LOCAL_MONGODB:-1}" == "1" ]]; then

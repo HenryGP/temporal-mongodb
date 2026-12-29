@@ -31,6 +31,7 @@ services:
     environment:
       TEMPORAL_ADDRESS: host.containers.internal:7233
       TEMPORAL_DEFAULT_NAMESPACE: default
+      TEMPORAL_DISABLE_NEWS_FETCH: "true"
     ports:
       - "127.0.0.1:8080:8080"
 

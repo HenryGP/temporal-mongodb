@@ -250,7 +250,7 @@ For a one-command local start similar to Temporal CLI's development server, run 
 make dev-server
 ```
 
-This starts the Podman MongoDB replica set, builds the custom server from the pinned Go module dependency, initializes the selected MongoDB database, and runs Temporal in the foreground on `127.0.0.1:7233`. Use a disposable database name for testing; schema initialization and server startup write to that database. Press Ctrl-C to stop the server. MongoDB stays running so its named volume and test data are preserved; stop it with `make podman-down` when finished. On macOS, start the Podman machine first if needed with `podman machine start`.
+This starts the Podman MongoDB replica set and [Temporal Web UI](https://docs.temporal.io/references/web-ui-environment-variables), builds the custom server from the pinned Go module dependency, initializes the selected MongoDB database, and runs Temporal in the foreground on port `7233`. Open the UI at **http://localhost:8080** after startup. Use a disposable database name for testing; schema initialization and server startup write to that database. Press Ctrl-C to stop the server. MongoDB and the UI stay running; stop them with `make podman-down` when finished. On macOS, start the Podman machine first if needed with `podman machine start`.
 
 The default database is `temporal`. Set the database and MongoDB URI before starting to use another local database:
 
@@ -266,7 +266,7 @@ To build against a separate local Temporal source checkout instead of the pinned
 TEMPORAL_SERVER_DIR=../temporal make dev-server
 ```
 
-For a MongoDB instance that is already running outside this repo's Podman Compose setup, set `START_LOCAL_MONGODB=0`. The URI and database environment variables are passed to both schema initialization and the server configuration:
+For a MongoDB instance that is already running outside this repo's Podman Compose setup, set `START_LOCAL_MONGODB=0`. The launcher starts only the Web UI container, then passes the URI and database environment variables to schema initialization and the server configuration:
 
 ```sh
 START_LOCAL_MONGODB=0 MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0' \
@@ -274,6 +274,8 @@ START_LOCAL_MONGODB=0 MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0' \
 ```
 
 On startup, the custom server checks the namespace store after its frontend becomes available. It waits up to one minute for the frontend. If it finds no user namespaces (the internal `temporal-system` namespace does not count), it registers `default` with three days of workflow retention. If any user namespace already exists, startup leaves the namespace store unchanged. This means existing databases do not get a new `default` namespace added automatically.
+
+The Podman UI container connects to the host server through `host.containers.internal:7233`. To allow that connection, `make dev-server` binds the frontend gRPC port beyond loopback; the UI's browser port is published only on `127.0.0.1:8080`. This is a local development configuration.
 
 The default service set starts frontend, history, matching, and worker services. The frontend gRPC endpoint is `127.0.0.1:7233`. The standard Temporal Server binary does not load this plugin from YAML, so this workflow builds and runs the custom entry point.
 

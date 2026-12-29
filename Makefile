@@ -1,4 +1,4 @@
-.PHONY: setup format lint test test-integration test-upstream-history test-upstream-execution test-upstream-queue-v2 test-upstream-matching test-upstream-legacy-queue build dev-server podman-up podman-down hooks
+.PHONY: setup format lint test test-integration test-upstream-history test-upstream-execution test-upstream-queue-v2 test-upstream-matching test-upstream-legacy-queue build dev-server podman-up podman-ui-up podman-down hooks
 
 PODMAN_COMPOSE ?= podman-compose
 
@@ -46,6 +46,9 @@ dev-server:
 
 podman-up:
 	$(PODMAN_COMPOSE) up -d
+
+podman-ui-up:
+	$(PODMAN_COMPOSE) up -d temporal-ui
 
 podman-down:
 	$(PODMAN_COMPOSE) down

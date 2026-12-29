@@ -8,14 +8,18 @@ server_binary="${TEMPORAL_SERVER_BINARY:-$repo_dir/.bin/temporal-server-mongodb}
 
 export MONGODB_URI="$mongodb_uri"
 export MONGODB_DATABASE="$mongodb_database"
+export TEMPORAL_FRONTEND_BIND_ON_LOCALHOST="${TEMPORAL_FRONTEND_BIND_ON_LOCALHOST:-false}"
 mkdir -p "$(dirname -- "$server_binary")"
 
 if [[ "${START_LOCAL_MONGODB:-1}" == "1" ]]; then
-  echo "Starting the local MongoDB replica set with Podman"
+  echo "Starting the local MongoDB replica set and Temporal Web UI with Podman"
   make -C "$repo_dir" podman-up
 elif [[ "${START_LOCAL_MONGODB:-1}" != "0" ]]; then
   echo "error: START_LOCAL_MONGODB must be 0 or 1" >&2
   exit 2
+else
+  echo "Starting the Temporal Web UI with Podman"
+  make -C "$repo_dir" podman-ui-up
 fi
 
 if [[ -n "${TEMPORAL_SERVER_DIR:-}" ]]; then
@@ -41,5 +45,7 @@ if [[ "$schema_ready" != "1" ]]; then
   exit 1
 fi
 
-echo "Starting Temporal frontend at 127.0.0.1:7233 (Ctrl-C stops the server)"
+echo "Starting Temporal frontend at 127.0.0.1:7233"
+echo "Temporal Web UI: http://localhost:8080"
+echo "Ctrl-C stops the server; run 'make podman-down' to stop MongoDB and the UI"
 exec "$server_binary" -config-file "$repo_dir/config/development-mongodb.yaml"

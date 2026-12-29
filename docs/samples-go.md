@@ -26,7 +26,7 @@ go test ./...
 make bins
 ```
 
-Unlike Temporal CLI's development server, the custom server does not automatically register a `default` Namespace. Install the [Temporal CLI](https://docs.temporal.io/cli/setup-cli) (`brew install temporal` on macOS), then create the Namespace once against the custom server:
+On a new empty database, the custom server registers `default` on startup with three days of retention. If the database already contains any user Namespace, the server leaves all namespaces unchanged; create `default` manually with the [Temporal CLI](https://docs.temporal.io/cli/setup-cli) if that is what the samples need:
 
 ```sh
 temporal operator namespace create --namespace default --address 127.0.0.1:7233

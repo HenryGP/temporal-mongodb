@@ -273,11 +273,7 @@ START_LOCAL_MONGODB=0 MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0' \
   MONGODB_DATABASE=temporal_plugin_test make dev-server
 ```
 
-Unlike Temporal CLI's development server, this custom server does not automatically register a `default` Namespace. Install the [Temporal CLI](https://docs.temporal.io/cli/setup-cli) (`brew install temporal` on macOS), then create it once in a second terminal while the server is running:
-
-```sh
-temporal operator namespace create --namespace default --address 127.0.0.1:7233
-```
+On startup, the custom server checks the namespace store after its frontend becomes available. It waits up to one minute for the frontend. If it finds no user namespaces (the internal `temporal-system` namespace does not count), it registers `default` with three days of workflow retention. If any user namespace already exists, startup leaves the namespace store unchanged. This means existing databases do not get a new `default` namespace added automatically.
 
 The default service set starts frontend, history, matching, and worker services. The frontend gRPC endpoint is `127.0.0.1:7233`. The standard Temporal Server binary does not load this plugin from YAML, so this workflow builds and runs the custom entry point.
 

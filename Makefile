@@ -1,6 +1,7 @@
-.PHONY: setup format lint test test-integration test-upstream-history test-upstream-execution test-upstream-queue-v2 test-upstream-matching test-upstream-legacy-queue build dev-server podman-up podman-ui-up podman-down hooks
+.PHONY: setup format lint test test-integration test-upstream-history test-upstream-execution test-upstream-queue-v2 test-upstream-matching test-upstream-legacy-queue build server-image dev-server podman-up podman-ui-up podman-down hooks
 
 PODMAN_COMPOSE ?= podman-compose
+SERVER_IMAGE ?= temporal-mongodb-server:dev
 
 setup:
 	mise install
@@ -40,6 +41,9 @@ test-upstream-legacy-queue:
 
 build:
 	GOWORK=off mise exec -- go build ./...
+
+server-image:
+	podman build -f Dockerfile.server -t $(SERVER_IMAGE) .
 
 dev-server:
 	scripts/start-dev-server.sh

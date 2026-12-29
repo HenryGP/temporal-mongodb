@@ -15,6 +15,9 @@ The independent Go module, pinned Temporal and Go versions, local tooling, CI sc
 Remaining:
 
 - Extend server configuration, authorization, security and deployment validation beyond the local smoke test.
+- Build, exercise and publish a versioned OCI image for `cmd/temporal-server`; `Dockerfile.server` and `make server-image` now package both the server and schema initializer in a non-root image, but the image has not yet been built or validated in Kubernetes.
+- Add Kubernetes deployment packaging that renders the MongoDB custom datastore config and runs the matching schema initializer. The upstream Temporal Helm chart currently renders only SQL, Cassandra and Elasticsearch datastore entries, so its standard persistence values do not configure this plugin.
+- Validate Kubernetes service-role startup, membership networking, health probes, secret/TLS injection, disruption behavior and upgrades before recommending a production topology.
 - Expand the [development compatibility record](docs/compatibility.md) with a custom-server smoke when Temporal v1.34.0 is stable and with authenticated deployment configurations.
 - Confirm upgrades across the experimental custom persistence interface and document configuration and deployment.
 
@@ -113,9 +116,10 @@ Remaining:
 ## Recommended remaining sequence
 
 1. Expand concurrency, failure, migration and recovery coverage across the factory stores.
-2. Expand deployment validation to authenticated/TLS MongoDB and managed replica-set topologies; keep the [operations guide](docs/operations.md) and compatibility record current.
-3. Recheck Temporal compatibility when v1.34.0 is stable and run the custom-server workflow smoke against it; v1.32.0 lacks required persistence/visibility APIs.
-4. Validate node restart under sustained load, network partitions, ownership transfer, rolling compatibility and production-shaped capacity before describing the plugin as production-ready.
+2. Package the custom server and schema initializer for Kubernetes, then validate the role-separated deployment and its operational probes; use the [Kubernetes deployment guide](docs/kubernetes-deployment.md) as the current design and gap record.
+3. Expand deployment validation to authenticated/TLS MongoDB and managed replica-set topologies; keep the [operations guide](docs/operations.md) and compatibility record current.
+4. Recheck Temporal compatibility when v1.34.0 is stable and run the custom-server workflow smoke against it; v1.32.0 lacks required persistence/visibility APIs.
+5. Validate node restart under sustained load, network partitions, ownership transfer, rolling compatibility and production-shaped capacity before describing the plugin as production-ready.
 
 ## Engineering principles
 

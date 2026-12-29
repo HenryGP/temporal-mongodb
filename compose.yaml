@@ -27,7 +27,7 @@ services:
       - "try { rs.status().ok } catch (_) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongodb:27017' }] }).ok }"
 
   temporal-ui:
-    image: temporalio/ui:2.61.0
+    image: temporalio/ui:2.60.1
     environment:
       TEMPORAL_ADDRESS: host.containers.internal:7233
       TEMPORAL_DEFAULT_NAMESPACE: default

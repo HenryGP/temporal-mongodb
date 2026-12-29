@@ -10,6 +10,8 @@ Temporal v1.32.0 is not compatible with this source: its persistence and visibil
 
 ## Deployment shape
 
+For Kubernetes, see the [Kubernetes deployment path](kubernetes-deployment.md). It records the current packaging gaps and a staged topology; it is not a tested deployment recipe yet.
+
 - Build and deploy the custom `cmd/temporal-server` binary from this repository. The standard Temporal Server binary does not load this plugin by configuration alone.
 - Use a MongoDB replica set or supported sharded cluster. Standalone `mongod` does not provide the transactions required by execution, namespace, history-task, matching, queue, and Nexus operations.
 - Keep both Temporal persistence and visibility configured to this MongoDB plugin. They may share the same MongoDB database as in `config/development-mongodb.yaml`; use a dedicated database for each Temporal cluster and ensure `indexName` values are unique within the server configuration.

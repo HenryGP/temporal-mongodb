@@ -279,6 +279,48 @@ The Podman UI container connects to the host server through `host.containers.int
 
 The default service set starts frontend, history, matching, and worker services. The frontend gRPC endpoint is `127.0.0.1:7233`. The standard Temporal Server binary does not load this plugin from YAML, so this workflow builds and runs the custom entry point.
 
+### Inspect workflows with the Temporal CLI
+
+The Temporal Web UI container is optional. To inspect executions without it, install the Temporal CLI on macOS and configure it to use the custom server's frontend:
+
+```sh
+brew install temporal
+export TEMPORAL_ADDRESS='127.0.0.1:7233'
+export TEMPORAL_NAMESPACE='default'
+```
+
+Keep `make dev-server` running in another terminal. These commands connect to that server and therefore exercise its MongoDB-backed persistence and visibility stores; they do not start a separate Temporal server.
+
+List recent executions, or filter by status or workflow type:
+
+```sh
+temporal workflow list --limit 20
+temporal workflow list --query "ExecutionStatus = 'Running'"
+temporal workflow list --query "WorkflowType = 'YourWorkflowType'"
+```
+
+Use the exact Workflow ID and Run ID printed by `list` to inspect one execution and its event history:
+
+```sh
+export WORKFLOW_ID='your-workflow-id'
+export RUN_ID='your-run-id'
+
+temporal workflow describe --workflow-id "$WORKFLOW_ID" --run-id "$RUN_ID"
+temporal workflow show --workflow-id "$WORKFLOW_ID" --run-id "$RUN_ID"
+temporal workflow show --workflow-id "$WORKFLOW_ID" --run-id "$RUN_ID" --output json
+```
+
+`list` searches the Visibility store using Search Attribute filters. `query` is different: it calls a Query handler registered by the workflow code and returns that workflow's current in-memory state. For a workflow that defines a Query named `current_state`, for example:
+
+```sh
+temporal workflow query \
+  --workflow-id "$WORKFLOW_ID" \
+  --run-id "$RUN_ID" \
+  --name 'current_state'
+```
+
+Workflow Query handlers must be implemented by the workflow and do not write to its history. To wait for and print a completed workflow's result, use `temporal workflow result --workflow-id "$WORKFLOW_ID" --run-id "$RUN_ID"`. See `temporal workflow --help` and the [Temporal CLI workflow command reference](https://docs.temporal.io/cli/command-reference/workflow) for additional flags, including pagination, JSON output, Signals, and Updates.
+
 In a second terminal, repeat the MongoDB environment exports and run a workflow/visibility smoke test against the server:
 
 ```sh

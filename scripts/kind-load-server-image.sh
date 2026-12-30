@@ -8,7 +8,7 @@ if ! podman image exists "${server_image}"; then
   echo "Podman image not found: ${server_image}; build it with make server-image SERVER_IMAGE=${server_image}" >&2
   exit 1
 fi
-if ! kind get clusters | grep -Fxq "${cluster_name}"; then
+if ! KIND_EXPERIMENTAL_PROVIDER=podman kind get clusters | grep -Fxq "${cluster_name}"; then
   echo "kind cluster ${cluster_name} does not exist; run scripts/setup-kind-cluster.sh first" >&2
   exit 1
 fi

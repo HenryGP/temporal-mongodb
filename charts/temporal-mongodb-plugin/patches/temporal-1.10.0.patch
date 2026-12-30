@@ -52,7 +52,7 @@
 +{{- end }}
 --- /dev/null
 +++ b/templates/server-mongodb-schema-job.yaml
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,76 @@
 +{{- if and .Values.server.enabled .Values.schema.mongodb.enabled }}
 +{{- $jobName := ternary (printf "%s-mongodb-schema" (include "temporal.fullname" $)) (include "temporal.componentname" (list $ (printf "mongodb-schema-%s-%d" $.Chart.Version $.Release.Revision | replace "." "-" | replace "+" "-"))) $.Values.schema.useHelmHooks }}
 +apiVersion: batch/v1
@@ -69,7 +69,7 @@
 +    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 +  {{- end }}
 +spec:
-+  backoffLimit: {{ .Values.schema.mongodb.backoffLimit | default .Values.schema.backoffLimit }}
++  backoffLimit: {{ if hasKey .Values.schema.mongodb "backoffLimit" }}{{ .Values.schema.mongodb.backoffLimit }}{{ else }}{{ .Values.schema.backoffLimit }}{{ end }}
 +  activeDeadlineSeconds: {{ .Values.schema.mongodb.activeDeadlineSeconds | default .Values.schema.activeDeadlineSeconds }}
 +  ttlSecondsAfterFinished: {{ .Values.schema.ttlSecondsAfterFinished }}
 +  template:
@@ -88,13 +88,18 @@
 +          image: "{{ $.Values.server.image.repository }}:{{ $.Values.server.image.tag }}"
 +          imagePullPolicy: {{ $.Values.server.image.pullPolicy }}
 +          command: ["/usr/local/bin/temporal-mongodb"]
-+          args: ["schema-init", "-database", {{ .Values.schema.mongodb.database | quote }}]
++          args: ["schema-init", "-database", "$(MONGODB_DATABASE)"]
 +          env:
 +            - name: MONGODB_URI
 +              valueFrom:
 +                secretKeyRef:
-+                  name: {{ required "schema.mongodb.secretName is required when the MongoDB schema Job is enabled" .Values.schema.mongodb.secretName }}
-+                  key: {{ .Values.schema.mongodb.secretKey | default "MONGODB_URI" }}
++                  name: {{ required "server.additionalEnvSecretName is required when the MongoDB schema Job is enabled" .Values.server.additionalEnvSecretName }}
++                  key: MONGODB_URI
++            - name: MONGODB_DATABASE
++              valueFrom:
++                secretKeyRef:
++                  name: {{ required "server.additionalEnvSecretName is required when the MongoDB schema Job is enabled" .Values.server.additionalEnvSecretName }}
++                  key: MONGODB_DATABASE
 +          {{- with .Values.schema.mongodb.resources }}
 +          resources:
 +            {{- toYaml . | nindent 12 }}
@@ -136,16 +141,13 @@
  metadata:
 --- a/values.yaml
 +++ b/values.yaml
-@@ -668,6 +668,19 @@
+@@ -668,6 +668,16 @@
    podDisruptionBudget: {}
    serviceAccount: {}
  schema:
 +  mongodb:
 +    # Enable the plugin's schema Job and suppress the upstream SQL/Cassandra/Elasticsearch Job.
 +    enabled: false
-+    database: temporal
-+    secretName: ""
-+    secretKey: MONGODB_URI
 +    backoffLimit: 6
 +    activeDeadlineSeconds: 600
 +    resources: {}

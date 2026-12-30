@@ -18,6 +18,8 @@ for expected in \
   'uri: {{ env "MONGODB_URI" | quote }}' \
   'database: {{ env "MONGODB_DATABASE" | quote }}' \
   'name: temporal-mongodb-schema' \
+  'args: ["schema-init", "-database", "$(MONGODB_DATABASE)"]' \
+  'key: MONGODB_DATABASE' \
   'secretKeyRef:' \
   'name: temporal-mongodb-credentials' \
   'name: temporal-namespace'; do
@@ -26,6 +28,16 @@ for expected in \
     exit 1
   fi
 done
+
+zero_backoff_rendered="$(mktemp)"
+trap 'rm -f "${rendered}" "${zero_backoff_rendered}"' EXIT
+"${helm_bin}" template temporal "${chart_dir}" --namespace temporal \
+  -f "${repo_root}/examples/helm/values-mongodb.yaml" \
+  --set schema.mongodb.backoffLimit=0 > "${zero_backoff_rendered}"
+if ! grep -Eq '^  backoffLimit: 0$' "${zero_backoff_rendered}"; then
+  echo "rendered schema Job did not preserve schema.mongodb.backoffLimit=0" >&2
+  exit 1
+fi
 
 for forbidden in \
   'temporal-sql-tool' \

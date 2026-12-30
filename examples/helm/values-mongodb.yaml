@@ -48,8 +48,5 @@ web:
 schema:
   mongodb:
     enabled: true
-    database: temporal
-    secretName: temporal-mongodb-credentials
-    secretKey: MONGODB_URI
     backoffLimit: 6
     activeDeadlineSeconds: 600

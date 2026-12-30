@@ -3,7 +3,7 @@
 PODMAN_COMPOSE ?= podman-compose
 SERVER_IMAGE ?= temporal-mongodb-server:dev
 KIND_CLUSTER_NAME ?= temporal-mongodb
-HELM_BIN ?= helm3.19.4
+HELM_BIN ?= helm
 HELM_CHART_DIR ?= .build/temporal-chart
 HELM_RELEASE ?= temporal
 K8S_NAMESPACE ?= temporal

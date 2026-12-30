@@ -41,7 +41,7 @@ func run() error {
 	target := flags.String("target", "", "label shown in output (for example kind, local-server, or port-forward)")
 	address := flags.String("address", envOr("TEMPORAL_ADDRESS", "localhost:7233"), "Temporal frontend host:port")
 	namespace := flags.String("namespace", envOr("TEMPORAL_NAMESPACE", "default"), "Temporal namespace")
-	taskQueue := flags.String("task-queue", "temporal-mongodb-synthetic", "task queue for this worker and workflow")
+	taskQueue := flags.String("task-queue", "temporal-mongodb-synthetic-"+uuid.NewString(), "task queue for this worker and workflow")
 	activityDelay := flags.Duration("activity-delay", 750*time.Millisecond, "delay in each activity so progress is visible")
 	timeout := flags.Duration("timeout", 2*time.Minute, "overall workflow deadline")
 	if err := flags.Parse(os.Args[1:]); err != nil {

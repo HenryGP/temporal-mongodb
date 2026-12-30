@@ -5,6 +5,7 @@ temporal-mongodb
 *.test
 *.out
 /.bin/
+/.build/
 /coverage/
 coverage.txt
 .env

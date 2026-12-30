@@ -10,7 +10,12 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
 
 mkdir -p "$(dirname "${archive_path}")"
-if [[ -z "${TEMPORAL_HELM_CHART_ARCHIVE:-}" ]]; then
+if [[ -n "${TEMPORAL_HELM_CHART_ARCHIVE:-}" ]]; then
+  if [[ ! -s "${archive_path}" ]]; then
+    echo "Temporal Helm chart archive not found or empty: ${archive_path}" >&2
+    exit 1
+  fi
+elif [[ ! -s "${archive_path}" ]]; then
   curl --fail --location --silent --show-error "${chart_url}" --output "${archive_path}"
 fi
 actual_sha256="$(shasum -a 256 "${archive_path}" | awk '{print $1}')"

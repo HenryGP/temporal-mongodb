@@ -10,7 +10,7 @@ if ! command -v podman >/dev/null 2>&1 || ! command -v kind >/dev/null 2>&1 || !
   exit 1
 fi
 
-if kind get clusters | grep -Fxq "${cluster_name}"; then
+if KIND_EXPERIMENTAL_PROVIDER=podman kind get clusters | grep -Fxq "${cluster_name}"; then
   echo "Using existing kind cluster ${cluster_name}"
 else
   KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster \

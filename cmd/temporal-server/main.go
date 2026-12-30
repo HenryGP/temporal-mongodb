@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -47,16 +48,11 @@ func main() {
 }
 
 func run() error {
-	flags := flag.NewFlagSet("temporal-server", flag.ContinueOnError)
-	configFile := flags.String("config-file", "", "Temporal configuration file")
-	services := flags.String("services", strings.Join(temporal.DefaultServices, ","), "comma-separated Temporal services")
-	if err := flags.Parse(os.Args[1:]); err != nil {
+	options, err := parseServerOptions(os.Args[1:], os.LookupEnv)
+	if err != nil {
 		return err
 	}
-	if *configFile == "" || flags.NArg() != 0 {
-		return fmt.Errorf("-config-file is required and positional arguments are not supported")
-	}
-	cfg, err := config.Load(config.WithConfigFile(*configFile))
+	cfg, err := config.Load(config.WithConfigFile(options.configFile))
 	if err != nil {
 		return fmt.Errorf("load Temporal configuration: %w", err)
 	}
@@ -73,19 +69,13 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure audience mapper: %w", err)
 	}
-	names := strings.Split(*services, ",")
-	for i := range names {
-		names[i] = strings.TrimSpace(names[i])
-		if names[i] == "" {
-			return fmt.Errorf("service names must not be empty")
-		}
-	}
+	names := options.services
 	factory := &mongodb.Factory{}
 	server, err := temporal.NewServer(temporal.WithConfig(cfg), temporal.WithLogger(logger), temporal.ForServices(names), temporal.WithCustomDataStoreFactory(factory), temporal.WithCustomVisibilityStoreFactory(factory), temporal.WithAuthorizer(authorizer), temporal.WithClaimMapper(func(*config.Config) authorization.ClaimMapper { return claims }), temporal.WithAudienceGetter(func(*config.Config) authorization.JWTAudienceMapper { return audience }), temporal.InterruptOn(temporal.InterruptCh()))
 	if err != nil {
 		return fmt.Errorf("create Temporal server: %w", err)
 	}
-	if !includesService(names, "frontend") {
+	if !options.bootstrapDefaultNamespace || !includesService(names, "frontend") {
 		return server.Start()
 	}
 	_, ok := cfg.Services["frontend"]
@@ -105,6 +95,53 @@ func run() error {
 		return fmt.Errorf("initialize default namespace: %w", err)
 	}
 	return <-serverErr
+}
+
+type serverOptions struct {
+	configFile                string
+	services                  []string
+	bootstrapDefaultNamespace bool
+}
+
+func parseServerOptions(args []string, lookupEnv func(string) (string, bool)) (serverOptions, error) {
+	configDefault, _ := lookupEnv("TEMPORAL_SERVER_CONFIG_FILE_PATH")
+	servicesDefault, ok := lookupEnv("TEMPORAL_SERVICES")
+	if !ok || strings.TrimSpace(servicesDefault) == "" {
+		servicesDefault, ok = lookupEnv("SERVICES")
+	}
+	if !ok || strings.TrimSpace(servicesDefault) == "" {
+		servicesDefault = strings.Join(temporal.DefaultServices, ",")
+	}
+
+	bootstrapDefault := true
+	if value, exists := lookupEnv("TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE"); exists {
+		parsed, err := strconv.ParseBool(strings.TrimSpace(value))
+		if err != nil {
+			return serverOptions{}, fmt.Errorf("parse TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE: %w", err)
+		}
+		bootstrapDefault = parsed
+	}
+
+	flags := flag.NewFlagSet("temporal-server", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	configFile := flags.String("config-file", configDefault, "Temporal configuration file")
+	services := flags.String("services", servicesDefault, "comma-separated Temporal services")
+	bootstrap := flags.Bool("bootstrap-default-namespace", bootstrapDefault, "register the default namespace when no user namespace exists")
+	if err := flags.Parse(args); err != nil {
+		return serverOptions{}, err
+	}
+	if *configFile == "" || flags.NArg() != 0 {
+		return serverOptions{}, fmt.Errorf("-config-file or TEMPORAL_SERVER_CONFIG_FILE_PATH is required; positional arguments are not supported")
+	}
+
+	names := strings.Split(*services, ",")
+	for i := range names {
+		names[i] = strings.TrimSpace(names[i])
+		if names[i] == "" {
+			return serverOptions{}, fmt.Errorf("service names must not be empty")
+		}
+	}
+	return serverOptions{configFile: *configFile, services: names, bootstrapDefaultNamespace: *bootstrap}, nil
 }
 
 func includesService(names []string, name string) bool {

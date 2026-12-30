@@ -1,0 +1,55 @@
+# Temporal chart 1.10.0 patched for this plugin. Create this Secret separately;
+# it must contain MONGODB_URI and MONGODB_DATABASE keys.
+server:
+  image:
+    repository: temporal-mongodb-server
+    tag: dev
+    pullPolicy: IfNotPresent
+  additionalEnvSecretName: temporal-mongodb-credentials
+  additionalEnv:
+    - name: TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE
+      value: "false"
+  config:
+    persistence:
+      defaultStore: default
+      visibilityStore: visibility
+      numHistoryShards: 512
+      datastores:
+        default:
+          customDatastore:
+            name: mongodb
+            indexName: temporal
+            options:
+              uri: __ENV_MONGODB_URI__
+              database: __ENV_MONGODB_DATABASE__
+        visibility:
+          customDatastore:
+            name: mongodb
+            indexName: temporal_visibility
+            options:
+              uri: __ENV_MONGODB_URI__
+              database: __ENV_MONGODB_DATABASE__
+    namespaces:
+      create: true
+      useHelmHooks: true
+      namespace:
+        - name: default
+          retention: 3d
+  frontend:
+    replicaCount: 1
+  history:
+    replicaCount: 1
+  matching:
+    replicaCount: 1
+  worker:
+    replicaCount: 1
+web:
+  enabled: false
+schema:
+  mongodb:
+    enabled: true
+    database: temporal
+    secretName: temporal-mongodb-credentials
+    secretKey: MONGODB_URI
+    backoffLimit: 6
+    activeDeadlineSeconds: 600

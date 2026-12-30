@@ -1,0 +1,158 @@
+--- a/templates/_helpers.tpl
++++ b/templates/_helpers.tpl
+@@ -274,5 +274,5 @@
+   {{- $_ := set $patchedDatastores $name $dsCopy -}}
+ {{- end -}}
+ {{- $_ := set $config "datastores" $patchedDatastores -}}
+-{{- regexReplaceAll "__ENV_(TEMPORAL_.+)__" ($config | toYaml) "{{ env \"$1\" | quote }}" -}}
++{{- regexReplaceAll "__ENV_(TEMPORAL_.+|MONGODB_.+)__" ($config | toYaml) "{{ env \"$1\" | quote }}" -}}
+ {{- end -}}
+@@ -321,6 +321,9 @@
+         {{- $_ := set $storeConfig "manageSchema" true -}}
+     {{- end -}}
+     {{- $_ := set $store "config" $storeConfig -}}
++{{- else if hasKey $config "customDatastore" -}}
++    {{- $_ := set $store "driver" "customDatastore" -}}
++    {{- $_ := set $store "config" (get $config "customDatastore") -}}
+ {{- else -}}
+     {{- fail (printf "No valid driver configured for %s store" $store.name) -}}
+ {{- end -}}
+--- a/templates/server-deployment.yaml
++++ b/templates/server-deployment.yaml
+@@ -71,15 +71,15 @@
+               value: {{ $service }}
+             - name: TEMPORAL_SERVER_CONFIG_FILE_PATH
+               value: /etc/temporal/config/config_template.yaml
+-          {{- if not (and (eq $defaultStore.driver "sql") $defaultStore.config.passwordCommand) }}
++          {{- if and (ne $defaultStore.driver "customDatastore") (not (and (eq $defaultStore.driver "sql") $defaultStore.config.passwordCommand)) }}
+             - name: TEMPORAL_DEFAULT_STORE_PASSWORD
+               {{- include "temporal.password-env" (list $ $defaultStore) | nindent 14 }}
+           {{- end }}
+-          {{- if not (and (eq $visibilityStore.driver "sql") $visibilityStore.config.passwordCommand) }}
++          {{- if and (ne $visibilityStore.driver "customDatastore") (not (and (eq $visibilityStore.driver "sql") $visibilityStore.config.passwordCommand)) }}
+             - name: TEMPORAL_VISIBILITY_STORE_PASSWORD
+               {{- include "temporal.password-env" (list $ $visibilityStore) | nindent 14 }}
+           {{- end }}
+-          {{- if and $secondaryVisibilityStore (not (and (eq $secondaryVisibilityStore.driver "sql") $secondaryVisibilityStore.config.passwordCommand)) }}
++          {{- if and $secondaryVisibilityStore (ne $secondaryVisibilityStore.driver "customDatastore") (not (and (eq $secondaryVisibilityStore.driver "sql") $secondaryVisibilityStore.config.passwordCommand)) }}
+             - name: TEMPORAL_SECONDARY_VISIBILITY_STORE_PASSWORD
+               {{- include "temporal.password-env" (list $ $secondaryVisibilityStore) | nindent 14 }}
+           {{- end }}
+--- a/templates/server-job.yaml
++++ b/templates/server-job.yaml
+@@ -1,3 +1,4 @@
++{{- if not $.Values.schema.mongodb.enabled }}
+ {{- $jobName := ternary (printf "%s-schema" (include "temporal.fullname" $)) (include "temporal.componentname" (list $ (printf "schema-%s-%d" $.Chart.Version $.Release.Revision | replace "." "-" | replace "+" "-"))) $.Values.schema.useHelmHooks }}
+ apiVersion: batch/v1
+ kind: Job
+@@ -178,3 +179,4 @@
+             defaultMode: 0555
+         {{- end }}
+       {{- end }}
++{{- end }}
+--- /dev/null
++++ b/templates/server-mongodb-schema-job.yaml
+@@ -0,0 +1,71 @@
++{{- if and .Values.server.enabled .Values.schema.mongodb.enabled }}
++{{- $jobName := ternary (printf "%s-mongodb-schema" (include "temporal.fullname" $)) (include "temporal.componentname" (list $ (printf "mongodb-schema-%s-%d" $.Chart.Version $.Release.Revision | replace "." "-" | replace "+" "-"))) $.Values.schema.useHelmHooks }}
++apiVersion: batch/v1
++kind: Job
++metadata:
++  namespace: {{ include "temporal.kubernetesNamespace" $ }}
++  name: {{ $jobName }}
++  labels:
++    {{- include "temporal.resourceLabels" (list $ "database" "") | nindent 4 }}
++  {{- if $.Values.schema.useHelmHooks }}
++  annotations:
++    "helm.sh/hook": pre-install,pre-upgrade
++    "helm.sh/hook-weight": "0"
++    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
++  {{- end }}
++spec:
++  backoffLimit: {{ .Values.schema.mongodb.backoffLimit | default .Values.schema.backoffLimit }}
++  activeDeadlineSeconds: {{ .Values.schema.mongodb.activeDeadlineSeconds | default .Values.schema.activeDeadlineSeconds }}
++  ttlSecondsAfterFinished: {{ .Values.schema.ttlSecondsAfterFinished }}
++  template:
++    metadata:
++      labels:
++        {{- include "temporal.resourceLabels" (list $ "database" "") | nindent 8 }}
++    spec:
++      {{ include "temporal.componentServiceAccount" (list $ "schema") }}
++      restartPolicy: OnFailure
++      {{- with $.Values.imagePullSecrets }}
++      imagePullSecrets:
++        {{- toYaml . | nindent 8 }}
++      {{- end }}
++      containers:
++        - name: mongodb-schema
++          image: "{{ $.Values.server.image.repository }}:{{ $.Values.server.image.tag }}"
++          imagePullPolicy: {{ $.Values.server.image.pullPolicy }}
++          command: ["/usr/local/bin/temporal-mongodb"]
++          args: ["schema-init", "-database", {{ .Values.schema.mongodb.database | quote }}]
++          env:
++            - name: MONGODB_URI
++              valueFrom:
++                secretKeyRef:
++                  name: {{ required "schema.mongodb.secretName is required when the MongoDB schema Job is enabled" .Values.schema.mongodb.secretName }}
++                  key: {{ .Values.schema.mongodb.secretKey | default "MONGODB_URI" }}
++          {{- with .Values.schema.mongodb.resources }}
++          resources:
++            {{- toYaml . | nindent 12 }}
++          {{- end }}
++          {{- with .Values.schema.mongodb.containerSecurityContext }}
++          securityContext:
++            {{- toYaml . | nindent 12 }}
++          {{- end }}
++          {{- with .Values.schema.mongodb.additionalVolumeMounts }}
++          volumeMounts:
++            {{- toYaml . | nindent 12 }}
++          {{- end }}
++      {{- with .Values.schema.mongodb.securityContext }}
++      securityContext:
++        {{- toYaml . | nindent 8 }}
++      {{- end }}
++      {{- with .Values.schema.mongodb.additionalVolumes }}
++      volumes:
++        {{- toYaml . | nindent 8 }}
++      {{- end }}
++      {{- with $.Values.admintools.nodeSelector }}
++      nodeSelector:
++        {{- toYaml . | nindent 8 }}
++      {{- end }}
++      {{- with $.Values.admintools.tolerations }}
++      tolerations:
++        {{- toYaml . | nindent 8 }}
++      {{- end }}
++{{- end }}
+--- a/templates/server-secret.yaml
++++ b/templates/server-secret.yaml
+@@ -1,6 +1,6 @@
+ {{- range $_, $store := (include "temporal.persistence.eachStore" $ | fromYaml) }}
+   {{- $skipForSqlPasswordCommand := and (eq $store.driver "sql") (hasKey $store.config "passwordCommand") }}
+-  {{- if and (empty $store.config.existingSecret) (not $skipForSqlPasswordCommand) }}
++  {{- if and (ne $store.driver "customDatastore") (empty $store.config.existingSecret) (not $skipForSqlPasswordCommand) }}
+ apiVersion: v1
+ kind: Secret
+ metadata:
+--- a/values.yaml
++++ b/values.yaml
+@@ -668,6 +668,19 @@
+   podDisruptionBudget: {}
+   serviceAccount: {}
+ schema:
++  mongodb:
++    # Enable the plugin's schema Job and suppress the upstream SQL/Cassandra/Elasticsearch Job.
++    enabled: false
++    database: temporal
++    secretName: ""
++    secretKey: MONGODB_URI
++    backoffLimit: 6
++    activeDeadlineSeconds: 600
++    resources: {}
++    containerSecurityContext: {}
++    securityContext: {}
++    additionalVolumes: []
++    additionalVolumeMounts: []
+   # Use Helm hooks to ensure schema setup completes before server pods start.
+   # Set to false if using Flux, Rancher or Terraform.
+   useHelmHooks: true

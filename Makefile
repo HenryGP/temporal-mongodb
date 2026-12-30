@@ -103,7 +103,10 @@ kind-secret:
 # This starts Temporal in kind. Requires a reachable MongoDB Secret in the namespace.
 kind-install: helm-check
 	@kubectl -n $(K8S_NAMESPACE) get secret temporal-mongodb-credentials >/dev/null
-	$(HELM_BIN) upgrade --install $(HELM_RELEASE) $(HELM_CHART_DIR) --namespace $(K8S_NAMESPACE) --values examples/helm/values-mongodb.yaml --wait --timeout 10m
+	@image="$(SERVER_IMAGE)"; image="$${image#localhost/}"; \
+	repository="$${image%:*}"; tag="$${image##*:}"; \
+	if [ "$$repository" = "$$image" ]; then tag=latest; fi; \
+	$(HELM_BIN) upgrade --install $(HELM_RELEASE) $(HELM_CHART_DIR) --namespace $(K8S_NAMESPACE) --values examples/helm/values-mongodb.yaml --set-string "server.image.repository=$$repository" --set-string "server.image.tag=$$tag" --wait --timeout 10m
 
 kind-uninstall:
 	$(HELM_BIN) uninstall $(HELM_RELEASE) --namespace $(K8S_NAMESPACE)

@@ -108,8 +108,8 @@ func run() error {
 func syntheticWorkflow(ctx workflow.Context, input activityInput) (string, error) {
 	activityCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		ScheduleToStartTimeout: 30 * time.Second,
-		StartToCloseTimeout:    20 * time.Second,
-		ScheduleToCloseTimeout: 30 * time.Second,
+		StartToCloseTimeout:    input.Delay + 20*time.Second,
+		ScheduleToCloseTimeout: input.Delay + 30*time.Second,
 		RetryPolicy:            &temporal.RetryPolicy{MaximumAttempts: 1},
 	})
 

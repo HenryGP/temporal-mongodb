@@ -1,12 +1,8 @@
 --- a/templates/_helpers.tpl
 +++ b/templates/_helpers.tpl
-@@ -274,5 +274,5 @@
-   {{- $_ := set $patchedDatastores $name $dsCopy -}}
- {{- end -}}
- {{- $_ := set $config "datastores" $patchedDatastores -}}
+@@ -277 +277 @@
 -{{- regexReplaceAll "__ENV_(TEMPORAL_.+)__" ($config | toYaml) "{{ env \"$1\" | quote }}" -}}
 +{{- regexReplaceAll "__ENV_(TEMPORAL_.+|MONGODB_.+)__" ($config | toYaml) "{{ env \"$1\" | quote }}" -}}
- {{- end -}}
 @@ -321,6 +321,9 @@
          {{- $_ := set $storeConfig "manageSchema" true -}}
      {{- end -}}

@@ -17,4 +17,8 @@ make setup
 
 Run the project checks with `make format`, `make lint`, `make test`, and `make build`. Start the development MongoDB replica set with `make podman-up` and stop it with `make podman-down`.
 
+## Quickstart
+
+For a local MongoDB backing database, use the [local development guide](docs/local-development.md). To run the Kubernetes deployment with a cloud-hosted MongoDB Atlas database, follow the [Atlas and Kubernetes guide](docs/atlas-kubernetes-deployment.md). The Atlas path is an evaluation setup and has additional network and tier limits.
+
 See the [Temporal integration design](docs/temporal-integration.md), [deployment and operations guide](docs/operations.md), [Kubernetes deployment path and gaps](docs/kubernetes-deployment.md), [samples-go local-server guide](docs/samples-go.md), [implementation plan](IMPLEMENTATION_PLAN.md), [development compatibility record](docs/compatibility.md), [contribution guide](CONTRIBUTING.md), and [Apache License 2.0](LICENSE).

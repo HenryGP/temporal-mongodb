@@ -16,9 +16,9 @@ Remaining:
 
 - Extend server configuration, authorization, security and deployment validation beyond the local smoke test.
 - Exercise and publish a versioned OCI image for `cmd/temporal-server`; `Dockerfile.server` and `make server-image` package both the server and schema initializer in a non-root image. The image now builds locally with Podman, and CI/tagged-release workflows build and scan it; it has not been published, pinned by release digest, or run in Kubernetes.
-- Kubernetes packaging now uses a reproducible, checksum-pinned patch for upstream Temporal chart 1.10.0, with MongoDB persistence and visibility values, a matching schema Job, namespace Job configuration, and render checks in CI. Helm lint/render and the Podman image build pass locally. A Podman-backed kind cluster and Kubernetes tooling are now available, but Temporal has not yet been deployed into it; see the [Helm implementation plan](docs/kubernetes-implementation-plan.md).
-- Validate Kubernetes service-role startup, namespace Job integration, membership networking, health probes, secret/TLS injection, disruption behavior and upgrades before recommending a production topology.
-- Expand the [development compatibility record](docs/compatibility.md) with a custom-server smoke when Temporal v1.34.0 is stable and with authenticated deployment configurations.
+- Kubernetes packaging now uses a reproducible, checksum-pinned patch for upstream Temporal chart 1.10.0, with MongoDB persistence and visibility values, a matching schema Job, namespace Job configuration, and render checks in CI. On 2027-01-01, the chart deployed Temporal v1.33.0 to the Podman-backed kind cluster with Atlas Free (M0) as the backing database. Helm reported the release deployed, and the frontend, history, matching, worker, and admin-tools deployments were ready. The operator reports successful functional checks. The exact workflow scenarios and Atlas server patch version were not captured; see the [Helm implementation plan](docs/kubernetes-implementation-plan.md) and [compatibility record](docs/compatibility.md).
+- Expand Kubernetes validation to disruption behavior, upgrades, least-privilege database roles, and production-oriented security before recommending a production topology.
+- Expand the [development compatibility record](docs/compatibility.md) with detailed workflow scenarios from Kubernetes and a custom-server smoke when Temporal v1.34.0 is stable.
 - Confirm upgrades across the experimental custom persistence interface and document configuration and deployment.
 
 ### 2. MongoDB connection and schema management — In progress
@@ -28,7 +28,7 @@ The factory validates basic configuration and manages MongoDB clients. Schema in
 Remaining:
 
 - Test backup/restore and rolling compatibility; version 1 currently requires stopping older writers, and downgrade requires restoring a backup.
-- Validate authenticated and TLS connections, least-privilege roles, managed-service topology behavior, transaction configuration, timeouts, failure reporting, and index access patterns under supported deployments. Current version tests use unauthenticated local replica sets.
+- An Atlas Free (M0) deployment using Atlas credentials and TLS completed successfully in Kubernetes. Validate least-privilege roles, other managed-service topologies, transaction configuration, timeouts, failure reporting, and index access patterns. The remaining version-matrix tests use unauthenticated local replica sets.
 - Test MongoDB document and transaction limits for all relevant operations and document supported limits.
 
 ### 3. Shard, namespace, and cluster metadata — In progress
@@ -116,8 +116,8 @@ Remaining:
 ## Recommended remaining sequence
 
 1. Expand concurrency, failure, migration and recovery coverage across the factory stores.
-2. Package the custom server and schema initializer for Kubernetes, then validate the role-separated deployment and its operational probes; follow the [Helm deployment implementation plan](docs/kubernetes-implementation-plan.md) and [Kubernetes deployment guide](docs/kubernetes-deployment.md).
-3. Expand deployment validation to authenticated/TLS MongoDB and managed replica-set topologies; keep the [operations guide](docs/operations.md) and compatibility record current.
+2. Package the custom server and schema initializer for publication, then expand the successful Atlas-backed Kubernetes evaluation to role disruption, recovery, and upgrade checks; follow the [Helm deployment implementation plan](docs/kubernetes-implementation-plan.md) and [Kubernetes deployment guide](docs/kubernetes-deployment.md).
+3. Expand deployment validation beyond the successful Atlas Free (M0) authenticated/TLS evaluation to least-privilege roles and additional managed replica-set topologies; keep the [operations guide](docs/operations.md) and compatibility record current.
 4. Recheck Temporal compatibility when v1.34.0 is stable and run the custom-server workflow smoke against it; v1.32.0 lacks required persistence/visibility APIs.
 5. Validate node restart under sustained load, network partitions, ownership transfer, rolling compatibility and production-shaped capacity before describing the plugin as production-ready.
 

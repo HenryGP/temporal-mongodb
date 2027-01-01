@@ -4,7 +4,9 @@
 
 This repository now contains a reproducible patch for Temporal's upstream Helm chart 1.10.0 (Temporal Server 1.33.0), MongoDB values examples, and a matching schema Job. Both `defaultStore` and `visibilityStore` render as this plugin's `customDatastore`; the chart uses the custom server image for every server role. The schema Job reads the MongoDB URI from an existing Secret and the upstream SQL/Cassandra/Elasticsearch schema Job is suppressed for this deployment.
 
-The chart has been prepared, linted and rendered locally. The server image builds with Podman and its non-root identity and schema command have been checked. A single-node kind cluster now runs on the Podman machine, and the custom image is loaded into its containerd store. No Temporal chart has been deployed yet, so role startup, MongoDB connections, workflow behavior, restarts and Job recovery remain unverified. Treat this as an evaluation deployment path, not a production support claim. Review the [implementation plan](kubernetes-implementation-plan.md), [compatibility record](compatibility.md), and [operations limits](operations.md) before deploying.
+For a cloud-hosted MongoDB backing database, see the separate [Kubernetes deployment with MongoDB Atlas](atlas-kubernetes-deployment.md) guide.
+
+The chart has been prepared, linted and rendered locally. The server image builds with Podman and its non-root identity and schema command have been checked. On 2027-01-01, the chart was installed in the single-node Podman-backed kind cluster with MongoDB Atlas Free (M0) as the backing database. Helm reported the release deployed, and the frontend, history, matching, worker, and admin-tools deployments were ready. The operator reports successful functional checks. This is an evaluation result, not a production support claim. Broader failover, recovery, upgrade, security-role, and capacity validation remains. Review the [implementation plan](kubernetes-implementation-plan.md), [compatibility record](compatibility.md), and [operations limits](operations.md) before deploying.
 
 ## Compatibility and maintained patch
 
@@ -147,4 +149,4 @@ The exact Job name is release-prefixed by Helm. Use `kubectl --context kind-temp
 - **UI:** enable it only if needed. Validate UI version, frontend address, ingress path and browser network requests independently.
 - **Backup and recovery:** test replica set failure, node/pod loss, backup restore, schema Job failure and recovery, and application workflow durability before production consideration.
 
-The full Kubernetes workflow/failover/recovery suite remains unrun. The Podman-backed kind cluster is ready, but Temporal and MongoDB have not been deployed into it. The [implementation plan](kubernetes-implementation-plan.md) records the exact next validation.
+The initial Atlas-backed Kubernetes install and operator-reported functional checks succeeded. The full workflow, failover, and recovery suite remains unrun. The [implementation plan](kubernetes-implementation-plan.md) records the remaining validation.

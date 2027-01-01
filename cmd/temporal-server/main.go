@@ -113,22 +113,28 @@ func parseServerOptions(args []string, lookupEnv func(string) (string, bool)) (s
 		servicesDefault = strings.Join(temporal.DefaultServices, ",")
 	}
 
-	bootstrapDefault := true
-	if value, exists := lookupEnv("TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE"); exists {
-		parsed, err := strconv.ParseBool(strings.TrimSpace(value))
-		if err != nil {
-			return serverOptions{}, fmt.Errorf("parse TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE: %w", err)
-		}
-		bootstrapDefault = parsed
-	}
-
 	flags := flag.NewFlagSet("temporal-server", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	configFile := flags.String("config-file", configDefault, "Temporal configuration file")
 	services := flags.String("services", servicesDefault, "comma-separated Temporal services")
-	bootstrap := flags.Bool("bootstrap-default-namespace", bootstrapDefault, "register the default namespace when no user namespace exists")
+	bootstrap := flags.Bool("bootstrap-default-namespace", true, "register the default namespace when no user namespace exists")
 	if err := flags.Parse(args); err != nil {
 		return serverOptions{}, err
+	}
+	bootstrapFlagSet := false
+	flags.Visit(func(parsedFlag *flag.Flag) {
+		if parsedFlag.Name == "bootstrap-default-namespace" {
+			bootstrapFlagSet = true
+		}
+	})
+	if !bootstrapFlagSet {
+		if value, exists := lookupEnv("TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE"); exists {
+			parsed, err := strconv.ParseBool(strings.TrimSpace(value))
+			if err != nil {
+				return serverOptions{}, fmt.Errorf("parse TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE: %w", err)
+			}
+			*bootstrap = parsed
+		}
 	}
 	if *configFile == "" || flags.NArg() != 0 {
 		return serverOptions{}, fmt.Errorf("-config-file or TEMPORAL_SERVER_CONFIG_FILE_PATH is required; positional arguments are not supported")

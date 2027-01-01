@@ -31,6 +31,7 @@ make synthetic-workflow SMOKE_TARGET=kind
 
 `kind-up` creates or reuses the named cluster, builds and loads the custom image, and prepares/lints/renders the chart. It does **not** install Temporal. `kind-install` installs the Helm release and starts Temporal after the MongoDB Secret exists. `kind-uninstall` removes only the Helm release; `kind-down` deletes the whole kind cluster and its Kubernetes resources. `kind-port-forward` stays in the foreground, so run the smoke target from another terminal.
 
+Each Kubernetes operation uses the `kind-$(KIND_CLUSTER_NAME)` context explicitly. Override it with `KUBE_CONTEXT=...` when using a differently named context; the current kubectl context does not control these targets.
 
 The local test cluster is named `temporal-mongodb` and uses kind's experimental Podman provider. Keep the Podman machine running; the current local machine has 5 CPUs and 4 GiB memory. kind runs one Kubernetes node container inside that VM.
 
@@ -40,19 +41,25 @@ Install the tools with Homebrew:
 brew install podman kind kubectl helm
 ```
 
-The repository CI and chart checks use Helm 3.19.4. Use `helm3.19.4` for those checks; the Homebrew `helm` command may track a different major release. The cluster setup and server image loader are repeatable:
+The repository CI and chart checks use Helm 3.19.4. Verify the installed version before running the chart checks:
+
+```sh
+helm version --short
+```
+
+The Makefile defaults `HELM_BIN` to `helm`. If the verified Helm 3.19.4 executable has another name or path, set `HELM_BIN=/path/to/helm3.19.4` when invoking Make, and use that executable for direct Helm commands. The cluster setup and server image loader are repeatable:
 
 ```sh
 scripts/setup-kind-cluster.sh
-kubectl config current-context
-kubectl get nodes -o wide
+kubectl --context kind-temporal-mongodb config current-context
+kubectl --context kind-temporal-mongodb get nodes -o wide
 make server-image SERVER_IMAGE=temporal-mongodb-server:dev
 scripts/kind-load-server-image.sh
 ```
 
 The setup script selects `KIND_EXPERIMENTAL_PROVIDER=podman`, creates the named cluster with `kindest/node:v1.37.0` if it does not exist, selects its kubectl context, and waits for the node to become Ready. The image loader copies a Podman image directly into each kind node's containerd store without pushing it to a registry. To remove only this test cluster, run `KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name temporal-mongodb`; this keeps the Podman machine and its other containers intact.
 
-Then use `helm3.19.4` with the chart commands below. The local cluster uses kind 0.33.0, kubectl 1.38.0, Kubernetes node image v1.37.0 and Helm 3.19.4. Record these versions with integration results.
+Use the `helm` command below after verifying it reports Helm 3.19.4. The local cluster uses kind 0.33.0, kubectl 1.38.0, Kubernetes node image v1.37.0 and Helm 3.19.4. Record these versions with integration results.
 
 ## Build and publish the server image
 
@@ -77,15 +84,15 @@ printf 'kind Podman gateway: %s\n' "$KIND_IPV4_GATEWAY"
 
 On the current machine that address is `10.89.1.1`. A temporary Kubernetes pod successfully pinged the existing MongoDB using `mongodb://${KIND_IPV4_GATEWAY}:27017/?replicaSet=rs0&directConnection=true`. `directConnection=true` avoids following the single-node replica set's Compose-only advertised hostname. This is for the local unauthenticated test database only; use an authenticated, TLS-protected MongoDB URI for other environments. Never use `localhost` from a Temporal pod.
 
-Create `temporal-mongodb-credentials` outside Helm with `MONGODB_URI` and `MONGODB_DATABASE`. The schema Job reads the URI; server config rendering reads both at container startup, so these values do not enter Helm values or the rendered ConfigMap. For this local test, create a mode-600 temporary env file and apply the Secret:
+Create `temporal-mongodb-credentials` outside Helm with `MONGODB_URI` and `MONGODB_DATABASE`. The schema Job reads both values from this same Secret that the server uses, so its schema initialization targets the server's database. Server config rendering also reads both values at container startup, keeping them out of Helm values and the rendered ConfigMap. For this local test, create a mode-600 temporary env file and apply the Secret:
 
 ```sh
 umask 077
 MONGO_ENV_FILE="$(mktemp)"
-printf 'MONGODB_URI=mongodb://%s:27017/?replicaSet=rs0&directConnection=true\nMONGODB_DATABASE=temporal\n' "$KIND_IPV4_GATEWAY" > "$MONGO_ENV_FILE"
-kubectl create namespace temporal --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n temporal create secret generic temporal-mongodb-credentials \
-  --from-env-file="$MONGO_ENV_FILE" --dry-run=client -o yaml | kubectl apply -f -
+printf 'MONGODB_URI=mongodb://%s:27017/?replicaSet=rs0&directConnection=true\nMONGODB_DATABASE=temporal_kind\n' "$KIND_IPV4_GATEWAY" > "$MONGO_ENV_FILE"
+kubectl --context kind-temporal-mongodb create namespace temporal --dry-run=client -o yaml | kubectl --context kind-temporal-mongodb apply -f -
+kubectl --context kind-temporal-mongodb -n temporal create secret generic temporal-mongodb-credentials \
+  --from-env-file="$MONGO_ENV_FILE" --dry-run=client -o yaml | kubectl --context kind-temporal-mongodb apply -f -
 rm -f "$MONGO_ENV_FILE"
 ```
 
@@ -96,7 +103,7 @@ Use a schema-management identity for the Job and a least-privilege runtime ident
 ```sh
 make server-image SERVER_IMAGE=temporal-mongodb-server:dev
 scripts/prepare-temporal-helm-chart.sh .build/temporal-chart
-helm3.19.4 upgrade --install temporal .build/temporal-chart \
+helm --kube-context kind-temporal-mongodb upgrade --install temporal .build/temporal-chart \
   --namespace temporal \
   --values examples/helm/values-mongodb.yaml \
   --wait --timeout 10m
@@ -111,7 +118,7 @@ The MongoDB schema Job is a Helm pre-install/pre-upgrade hook. On first install 
 Forward the frontend service and check health with Temporal CLI:
 
 ```sh
-kubectl -n temporal port-forward svc/temporal-frontend 7233:7233
+kubectl --context kind-temporal-mongodb -n temporal port-forward svc/temporal-frontend 7233:7233
 temporal operator cluster health --address localhost:7233
 temporal operator namespace list --address localhost:7233
 temporal workflow list --namespace default --address localhost:7233
@@ -122,12 +129,12 @@ To run a repeatable workflow with three visible activities, follow the [syntheti
 Useful Kubernetes checks:
 
 ```sh
-kubectl -n temporal get deployments,pods,services,jobs
-kubectl -n temporal logs job/temporal-mongodb-schema
-kubectl -n temporal logs deployment/temporal-frontend
+kubectl --context kind-temporal-mongodb -n temporal get deployments,pods,services,jobs
+kubectl --context kind-temporal-mongodb -n temporal logs job/temporal-mongodb-schema
+kubectl --context kind-temporal-mongodb -n temporal logs deployment/temporal-frontend
 ```
 
-The exact Job name is release-prefixed by Helm. Use `kubectl get jobs` to see it. An optional Temporal Web UI can be enabled using the upstream chart's `web.enabled`; UI delivery and browser behavior need a separate check in the target cluster. CLI access is the verification path documented here.
+The exact Job name is release-prefixed by Helm. Use `kubectl --context kind-temporal-mongodb -n temporal get jobs` to see it. An optional Temporal Web UI can be enabled using the upstream chart's `web.enabled`; UI delivery and browser behavior need a separate check in the target cluster. CLI access is the verification path documented here.
 
 ## Operations to configure and validate
 

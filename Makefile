@@ -3,6 +3,7 @@
 PODMAN_COMPOSE ?= podman-compose
 SERVER_IMAGE ?= temporal-mongodb-server:dev
 KIND_CLUSTER_NAME ?= temporal-mongodb
+KUBE_CONTEXT ?= kind-$(KIND_CLUSTER_NAME)
 HELM_BIN ?= helm
 HELM_CHART_DIR ?= .build/temporal-chart
 HELM_RELEASE ?= temporal
@@ -97,26 +98,26 @@ helm-check: helm-prepare
 kind-secret:
 	@test -n "$(MONGO_ENV_FILE)" || { echo "set MONGO_ENV_FILE=/path/to/protected/temporal-mongodb.env" >&2; exit 2; }
 	@test -f "$(MONGO_ENV_FILE)" || { echo "MongoDB env file not found: $(MONGO_ENV_FILE)" >&2; exit 2; }
-	kubectl create namespace $(K8S_NAMESPACE) --dry-run=client -o yaml | kubectl apply -f -
-	kubectl -n $(K8S_NAMESPACE) create secret generic temporal-mongodb-credentials --from-env-file="$(MONGO_ENV_FILE)" --dry-run=client -o yaml | kubectl apply -f -
+	kubectl --context=$(KUBE_CONTEXT) create namespace $(K8S_NAMESPACE) --dry-run=client -o yaml | kubectl --context=$(KUBE_CONTEXT) apply -f -
+	kubectl --context=$(KUBE_CONTEXT) -n $(K8S_NAMESPACE) create secret generic temporal-mongodb-credentials --from-env-file="$(MONGO_ENV_FILE)" --dry-run=client -o yaml | kubectl --context=$(KUBE_CONTEXT) apply -f -
 
 # This starts Temporal in kind. Requires a reachable MongoDB Secret in the namespace.
 kind-install: helm-check
-	@kubectl -n $(K8S_NAMESPACE) get secret temporal-mongodb-credentials >/dev/null
+	@kubectl --context=$(KUBE_CONTEXT) -n $(K8S_NAMESPACE) get secret temporal-mongodb-credentials >/dev/null
 	@image="$(SERVER_IMAGE)"; image="$${image#localhost/}"; \
 	repository="$${image%:*}"; tag="$${image##*:}"; \
 	if [ "$$repository" = "$$image" ]; then tag=latest; fi; \
-	$(HELM_BIN) upgrade --install $(HELM_RELEASE) $(HELM_CHART_DIR) --namespace $(K8S_NAMESPACE) --values examples/helm/values-mongodb.yaml --set-string "server.image.repository=$$repository" --set-string "server.image.tag=$$tag" --wait --timeout 10m
+	$(HELM_BIN) --kube-context $(KUBE_CONTEXT) upgrade --install $(HELM_RELEASE) $(HELM_CHART_DIR) --namespace $(K8S_NAMESPACE) --values examples/helm/values-mongodb.yaml --set-string "server.image.repository=$$repository" --set-string "server.image.tag=$$tag" --wait --timeout 10m
 
 kind-uninstall:
-	$(HELM_BIN) uninstall $(HELM_RELEASE) --namespace $(K8S_NAMESPACE)
+	$(HELM_BIN) --kube-context $(KUBE_CONTEXT) uninstall $(HELM_RELEASE) --namespace $(K8S_NAMESPACE)
 
 # Deletes the named kind cluster and all Kubernetes resources stored inside it.
 kind-down:
 	KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name $(KIND_CLUSTER_NAME)
 
 kind-port-forward:
-	kubectl -n $(K8S_NAMESPACE) port-forward svc/$(HELM_RELEASE)-frontend 7233:7233
+	kubectl --context=$(KUBE_CONTEXT) -n $(K8S_NAMESPACE) port-forward svc/$(HELM_RELEASE)-frontend 7233:7233
 
 synthetic-workflow:
 	scripts/run-synthetic-workflow.sh $(SMOKE_TARGET) $(TEMPORAL_ADDRESS) $(TEMPORAL_NAMESPACE) $(SMOKE_ARGS)

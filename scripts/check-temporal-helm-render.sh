@@ -30,12 +30,27 @@ for expected in \
 done
 
 zero_backoff_rendered="$(mktemp)"
-trap 'rm -f "${rendered}" "${zero_backoff_rendered}"' EXIT
+service_account_rendered="$(mktemp)"
+trap 'rm -f "${rendered}" "${zero_backoff_rendered}" "${service_account_rendered}"' EXIT
 "${helm_bin}" template temporal "${chart_dir}" --namespace temporal \
   -f "${repo_root}/examples/helm/values-mongodb.yaml" \
   --set schema.mongodb.backoffLimit=0 > "${zero_backoff_rendered}"
 if ! grep -Eq '^  backoffLimit: 0$' "${zero_backoff_rendered}"; then
   echo "rendered schema Job did not preserve schema.mongodb.backoffLimit=0" >&2
+  exit 1
+fi
+
+"${helm_bin}" template temporal "${chart_dir}" --namespace temporal \
+  -f "${repo_root}/examples/helm/values-mongodb.yaml" \
+  --set schema.serviceAccount.create=true \
+  --show-only templates/serviceaccount.yaml > "${service_account_rendered}"
+if ! awk '
+  /^  name: temporal-schema$/ { target = 1 }
+  target && /helm.sh\/hook: pre-install, pre-upgrade/ { hook = 1 }
+  target && /helm.sh\/hook-weight: "-10"/ { earlier_weight = 1 }
+  END { exit !(target && hook && earlier_weight) }
+' "${service_account_rendered}"; then
+  echo "schema ServiceAccount must be created by an earlier Helm hook than the MongoDB schema Job" >&2
   exit 1
 fi
 

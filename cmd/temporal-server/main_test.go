@@ -105,3 +105,16 @@ func TestParseServerOptionsRejectsInvalidBootstrapSetting(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE")
 }
+
+func TestParseServerOptionsFlagOverridesInvalidBootstrapEnvironment(t *testing.T) {
+	env := map[string]string{
+		"TEMPORAL_SERVER_CONFIG_FILE_PATH":     "/etc/temporal/config.yaml",
+		"TEMPORAL_BOOTSTRAP_DEFAULT_NAMESPACE": "sometimes",
+	}
+	options, err := parseServerOptions([]string{"-bootstrap-default-namespace=false"}, func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	})
+	require.NoError(t, err)
+	require.False(t, options.bootstrapDefaultNamespace)
+}

@@ -1,0 +1,21 @@
+# Overlay for MongoDB server TLS. Add tls=true&tlsCAFile=/etc/temporal/mongodb-ca/ca.crt
+# to the Secret's MONGODB_URI value and provide the CA Secret below.
+server:
+  additionalVolumes:
+    - name: mongodb-ca
+      secret:
+        secretName: temporal-mongodb-ca
+  additionalVolumeMounts:
+    - name: mongodb-ca
+      mountPath: /etc/temporal/mongodb-ca
+      readOnly: true
+schema:
+  mongodb:
+    additionalVolumes:
+      - name: mongodb-ca
+        secret:
+          secretName: temporal-mongodb-ca
+    additionalVolumeMounts:
+      - name: mongodb-ca
+        mountPath: /etc/temporal/mongodb-ca
+        readOnly: true

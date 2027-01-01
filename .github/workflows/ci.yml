@@ -34,3 +34,26 @@ jobs:
         run: go test -tags 'test_dep integration server_integration' ./...
       - name: Build container
         run: docker build -t temporal-mongodb:ci .
+      - name: Build custom Temporal server container
+        run: docker build -f Dockerfile.server -t temporal-mongodb-server:ci .
+      - name: Scan custom Temporal server container
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: temporal-mongodb-server:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.4
+      - name: Fetch and patch pinned Temporal chart
+        run: scripts/prepare-temporal-helm-chart.sh .build/temporal-chart
+      - name: Lint and render MongoDB deployment variants
+        run: scripts/check-temporal-helm-render.sh .build/temporal-chart

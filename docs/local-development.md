@@ -289,7 +289,7 @@ export TEMPORAL_ADDRESS='127.0.0.1:7233'
 export TEMPORAL_NAMESPACE='default'
 ```
 
-Keep `make dev-server` running in another terminal. These commands connect to that server and therefore exercise its MongoDB-backed persistence and visibility stores; they do not start a separate Temporal server.
+Keep `make dev-server` running in another terminal. These commands connect to that server and therefore exercise its MongoDB-backed persistence and visibility stores; they do not start a separate Temporal server. To execute a small workflow with three activities and see each step in the terminal, run `make synthetic-workflow SMOKE_TARGET=local-server`; see the [synthetic workflow smoke guide](synthetic-workload.md) for target labels and endpoint options.
 
 List recent executions, or filter by status or workflow type:
 

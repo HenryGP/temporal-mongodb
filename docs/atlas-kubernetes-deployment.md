@@ -2,7 +2,11 @@
 
 This guide covers an evaluation deployment of the custom Temporal Server on Kubernetes with MongoDB Atlas as the backing database for both core persistence and visibility. It follows the repository's patched Temporal Helm chart 1.10.0 and Temporal Server 1.33.0 path. Read the [Kubernetes deployment guide](kubernetes-deployment.md) and [operations limits](operations.md) for the full deployment context.
 
-The repository's Kubernetes path has been prepared and rendered locally, but the chart has not yet been run against an Atlas cluster. Treat these steps as a deployment procedure to validate, not as evidence of a supported production topology. The plugin's compatibility and operational limits are recorded in the [compatibility record](compatibility.md).
+## Validation status
+
+On 2027-01-01, this path was installed in the single-node Podman-backed kind cluster and connected to the operator's Atlas Free (M0) cluster. Helm reported release `temporal` deployed with chart 1.10.0 and Temporal Server 1.33.0. The frontend, history, matching, worker, and admin-tools deployments were all ready. The operator reports that functional checks completed successfully. The exact workflow scenarios and Atlas server patch version were not captured in this record.
+
+This confirms an initial Atlas-backed Kubernetes evaluation path. It does not establish a supported production topology. Sustained-load recovery, repeated elections, ownership transfer, rolling upgrades, managed-service variations, and production capacity remain unverified. The plugin's compatibility and operational limits are recorded in the [compatibility record](compatibility.md).
 
 ## Atlas tier and network requirements
 

@@ -4,6 +4,8 @@
 
 This repository now contains a reproducible patch for Temporal's upstream Helm chart 1.10.0 (Temporal Server 1.33.0), MongoDB values examples, and a matching schema Job. Both `defaultStore` and `visibilityStore` render as this plugin's `customDatastore`; the chart uses the custom server image for every server role. The schema Job reads the MongoDB URI from an existing Secret and the upstream SQL/Cassandra/Elasticsearch schema Job is suppressed for this deployment.
 
+For a cloud-hosted MongoDB backing database, see the separate [Kubernetes deployment with MongoDB Atlas](atlas-kubernetes-deployment.md) guide.
+
 The chart has been prepared, linted and rendered locally. The server image builds with Podman and its non-root identity and schema command have been checked. A single-node kind cluster now runs on the Podman machine, and the custom image is loaded into its containerd store. No Temporal chart has been deployed yet, so role startup, MongoDB connections, workflow behavior, restarts and Job recovery remain unverified. Treat this as an evaluation deployment path, not a production support claim. Review the [implementation plan](kubernetes-implementation-plan.md), [compatibility record](compatibility.md), and [operations limits](operations.md) before deploying.
 
 ## Compatibility and maintained patch
